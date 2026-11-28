@@ -41,6 +41,7 @@ const rawEnv = z.object({
   GOOGLE_CLIENT_ID: optionalNonEmpty(z.string()),
   SMTP_HOST: optionalNonEmpty(z.string()), SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: optionalNonEmpty(z.string()), SMTP_PASSWORD: optionalNonEmpty(z.string()), SMTP_FROM: optionalNonEmpty(z.string().email()),
+  RESEND_API_KEY: optionalNonEmpty(z.string()), RESEND_FROM: optionalNonEmpty(z.string().email()),
   REDIS_URL: optionalNonEmpty(z.string().url()),
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true','false']).optional(),
   MFA_ENCRYPTION_KEY: z.string().optional(),
@@ -60,7 +61,7 @@ const env = Object.freeze({
   auth: Object.freeze({ accessSecret: process.env.JWT_ACCESS_SECRET || (nodeEnv === 'production' ? '' : 'development-only-secret-change-this-32-chars'), accessTtl: parsed.JWT_ACCESS_TTL, refreshTtlDays: parsed.REFRESH_TOKEN_TTL_DAYS, bcryptRounds: parsed.BCRYPT_ROUNDS }),
   frontendUrl: parsed.FRONTEND_URL || 'http://localhost:5173',
   googleClientId: parsed.GOOGLE_CLIENT_ID,
-  email: Object.freeze({ required: parsed.REQUIRE_EMAIL_VERIFICATION ? parsed.REQUIRE_EMAIL_VERIFICATION === 'true' : isProduction, host: parsed.SMTP_HOST, port: parsed.SMTP_PORT, user: parsed.SMTP_USER, password: parsed.SMTP_PASSWORD, from: parsed.SMTP_FROM }),
+  email: Object.freeze({ required: parsed.REQUIRE_EMAIL_VERIFICATION ? parsed.REQUIRE_EMAIL_VERIFICATION === 'true' : isProduction, host: parsed.SMTP_HOST, port: parsed.SMTP_PORT, user: parsed.SMTP_USER, password: parsed.SMTP_PASSWORD, resendApiKey: parsed.RESEND_API_KEY, from: parsed.RESEND_FROM || parsed.SMTP_FROM }),
   redisUrl: parsed.REDIS_URL,
   turnstile: Object.freeze({
     secretKey: parsed.TURNSTILE_SECRET_KEY,
@@ -114,7 +115,7 @@ if (env.isTest && !env.db.name.endsWith('_test')) {
 if (isProduction) {
   const missing = [
     ...(!process.env.DATABASE_URL ? ['DB_NAME', 'DB_USER', 'DB_PASSWORD'].filter((name) => !process.env[name]) : []),
-    ...['CORS_ORIGINS', 'JWT_ACCESS_SECRET', 'FRONTEND_URL', 'REDIS_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM', 'MFA_ENCRYPTION_KEY'].filter((name) => !process.env[name]),
+    ...['CORS_ORIGINS', 'JWT_ACCESS_SECRET', 'FRONTEND_URL', 'REDIS_URL', 'RESEND_API_KEY', 'RESEND_FROM', 'MFA_ENCRYPTION_KEY'].filter((name) => !process.env[name]),
   ];
   if (missing.length > 0) {
     throw new Error(`Missing required environment variables in production: ${missing.join(', ')}`);

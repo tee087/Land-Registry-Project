@@ -1,12 +1,49 @@
 import nodemailer from 'nodemailer';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import env from '../config/environment.js';
-const transport = env.email.host ? nodemailer.createTransport({ host: env.email.host, port: env.email.port, secure: env.email.port === 465, auth: env.email.user ? { user: env.email.user, pass: env.email.password } : undefined }) : null;
+const transport = !env.email.resendApiKey && env.email.host ? nodemailer.createTransport({ host: env.email.host, port: env.email.port, secure: env.email.port === 465, auth: env.email.user ? { user: env.email.user, pass: env.email.password } : undefined }) : null;
 const logoPath = fileURLToPath(new URL('../../assets/land-registrychain-logo.png', import.meta.url));
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 
+async function sendEmail(message) {
+  if (env.email.resendApiKey) {
+    const attachments = await Promise.all((message.attachments || []).map(async (attachment) => {
+      const content = attachment.content ?? (attachment.path ? await readFile(attachment.path) : undefined);
+      if (!content) throw new Error('Email attachment content is missing');
+      return {
+        filename: attachment.filename,
+        content: Buffer.isBuffer(content) ? content.toString('base64') : content,
+        ...(attachment.contentType ? { content_type: attachment.contentType } : {}),
+        ...(attachment.cid ? { content_id: attachment.cid } : {}),
+      };
+    }));
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.email.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `LandRegistryChain <${message.from}>`,
+        to: Array.isArray(message.to) ? message.to : [message.to],
+        reply_to: message.replyTo,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+        ...(attachments.length ? { attachments } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`Resend email request failed with HTTP ${response.status}`);
+    return response.json();
+  }
+
+  if (!transport) throw new Error('Email delivery is not configured');
+  return transport.sendMail(message);
+}
 export async function sendAuthLink({ to, token, purpose }) {
-  if (!transport) {
+  if (!env.email.resendApiKey && !transport) {
     if (env.isProduction || env.email.required) throw new Error('Email delivery is not configured');
     return;
   }
@@ -34,7 +71,7 @@ export async function sendAuthLink({ to, token, purpose }) {
         <div style="padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;line-height:1.5">If you did not create this account, you can ignore this message.</div>
       </div>
     </div>` : undefined;
-  await transport.sendMail({
+  await sendEmail({
     from: env.email.from,
     to,
     subject: verify ? 'Welcome to LandRegistryChain — verify your email' : 'Reset your Land Registry password',
@@ -47,7 +84,7 @@ export async function sendAuthLink({ to, token, purpose }) {
 }
 
 export async function sendReviewerAccessRequest({ reference, user, application }) {
-  if (!transport) throw new Error('Email delivery is not configured');
+  if (!env.email.resendApiKey && !transport) throw new Error('Email delivery is not configured');
   const recipient = 'watchoverlandregistry@yahoo.com';
   const type = application.applicationType === 'statutory_lcb'
     ? 'Request to verify an existing statutory Land Control Board appointment'
@@ -72,7 +109,7 @@ export async function sendReviewerAccessRequest({ reference, user, application }
     'No permissions were granted by this request. Review the applicant’s appointment evidence independently before making any role decision.',
     `The applicant was instructed to email supporting appointment documents to ${recipient} and quote reference ${reference}.`,
   ].join('\n');
-  await transport.sendMail({
+  await sendEmail({
     from: env.email.from,
     to: recipient,
     replyTo: user.email,
@@ -82,7 +119,7 @@ export async function sendReviewerAccessRequest({ reference, user, application }
 }
 
 export async function sendAccountModeApprovalRequest({ request, user, token }) {
-  if (!transport) throw new Error('Email delivery is not configured');
+  if (!env.email.resendApiKey && !transport) throw new Error('Email delivery is not configured');
   const approvalUrl = new URL('/approve-account-mode', env.frontendUrl);
   approvalUrl.hash = new URLSearchParams({ token }).toString();
   const modeLabel = (value) => ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer and seller' }[value] || value);
@@ -114,7 +151,7 @@ export async function sendAccountModeApprovalRequest({ request, user, token }) {
         </div>
       </div>
     </div>`;
-  await transport.sendMail({
+  await sendEmail({
     from: env.email.from,
     to: 'watchoverlandregistry@yahoo.com',
     replyTo: user.email,
