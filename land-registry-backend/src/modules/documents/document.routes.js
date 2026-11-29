@@ -6,8 +6,8 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, ROLE_PERMISSIONS } from '../../middleware/authorize.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { Ownership, Document, Registration, Transfer, SurveyRequest } from '../../models/index.js';
-import { recordAudit } from '../../services/audit.service.js';
+import { Ownership, Document, Registration, Transfer, SurveyRequest, BoardApplication, BoardMemberAppointment, ForensicFinding } from '../../models/index.js';
+import { recordAudit, recordAuditRequired } from '../../services/audit.service.js';
 import env from '../../config/environment.js';
 import {
   createDocumentUploadUrl,
@@ -40,6 +40,22 @@ const isApplicant = async (userId, registrationId) =>
 const isTransferParticipant = async (userId, transferId) =>
   (await Transfer.count({ where: { id: transferId, [Op.or]: [{ fromOwnerId: userId }, { toOwnerId: userId }, { initiatedBy: userId }] } })) > 0;
 
+async function isBoardCaseReader(user, transferId) {
+  if (user.role !== 'land_control_board_member') return false;
+  const application = await BoardApplication.findOne({ where: { transferId }, attributes: ['boardId'] });
+  if (!application) return false;
+  const date = new Date().toISOString().slice(0, 10);
+  return (await BoardMemberAppointment.count({
+    where: {
+      userId: user.id,
+      boardId: application.boardId,
+      appointmentStatus: 'active',
+      startsAt: { [Op.lte]: date },
+      [Op.or]: [{ endsAt: null }, { endsAt: { [Op.gte]: date } }],
+    },
+  })) > 0;
+}
+
 async function assertDocumentAccess(user, doc) {
   if (hasPermission(user, 'document:read') || hasPermission(user, 'document:read:case')) return;
   if (doc.surveyRequestId) {
@@ -50,6 +66,7 @@ async function assertDocumentAccess(user, doc) {
   if (doc.parcelId && (await isOwner(user.id, doc.parcelId))) return;
   if (doc.registrationId && (await isApplicant(user.id, doc.registrationId))) return;
   if (doc.transferId && (await isTransferParticipant(user.id, doc.transferId))) return;
+  if (doc.transferId && (await isBoardCaseReader(user, doc.transferId))) return;
   throw new AppError('You do not have access to this document', 403, 'FORBIDDEN');
 }
 
@@ -104,9 +121,10 @@ router.post(
     const registrationId = parseId(req.params.id, 'registration id');
     const registration = await Registration.findByPk(registrationId);
     if (!registration) throw new AppError('Registration not found', 404, 'REGISTRATION_NOT_FOUND');
-    if (registration.applicantId !== req.user.id) {
+    if (String(registration.applicantId) !== String(req.user.id)) {
       throw new AppError('You can only upload documents for your own registration applications', 403, 'FORBIDDEN');
     }
+    if (['approved', 'rejected'].includes(registration.status)) throw new AppError('Documents cannot be added to a closed registration.', 409, 'REGISTRATION_CLOSED');
     return createUploadUrl(req, res, { ...req.body, resourceType: 'registrations', resourceId: registrationId });
   })
 );
@@ -130,9 +148,10 @@ router.post(
     const registrationId = parseId(req.params.id, 'registration id');
     const registration = await Registration.findByPk(registrationId);
     if (!registration) throw new AppError('Registration not found', 404, 'REGISTRATION_NOT_FOUND');
-    if (registration.applicantId !== req.user.id) {
+    if (String(registration.applicantId) !== String(req.user.id)) {
       throw new AppError('You can only upload documents for your own registration applications', 403, 'FORBIDDEN');
     }
+    if (['approved', 'rejected'].includes(registration.status)) throw new AppError('Documents cannot be added to a closed registration.', 409, 'REGISTRATION_CLOSED');
     return finalizeDirectUpload(req, res, { ...req.body, resourceType: 'registrations', resourceId: registrationId });
   })
 );
@@ -205,32 +224,61 @@ async function finalizeDirectUpload(req, res, { resourceType, resourceId, storag
     throw new AppError('Uploaded document metadata or checksum did not match', 422, 'UPLOAD_VERIFICATION_FAILED');
   }
 
-  const existing = await Document.findOne({ where: { storageKey } });
-  if (existing) return sendSuccess(res, { data: existing, message: 'Document already recorded' });
-
   const scope = resourceType === 'parcels' ? { parcelId: resourceId } : resourceType === 'registrations' ? { registrationId: resourceId } : resourceType === 'transfers' ? { transferId: resourceId } : { surveyRequestId: resourceId };
-  const previous = await Document.findOne({ where: { ...scope, originalName }, order: [['version', 'DESC']] });
-  const version = previous ? previous.version + 1 : 1;
-  await Document.update({ isCurrent: false }, { where: { ...scope, originalName, isCurrent: true } });
-  const document = await Document.create({
-    ...scope,
-    category,
-    uploadedBy: req.user.id,
-    originalName,
-    storageKey,
-    mimeType,
-    sizeBytes,
-    sha256: crypto.createHash('sha256').update(Buffer.from(sha256, 'base64')).digest('hex'),
-    version,
-    isCurrent: true,
+  const hashHex = crypto.createHash('sha256').update(Buffer.from(sha256, 'base64')).digest('hex');
+  const result = await Document.sequelize.transaction(async (transaction) => {
+    const existing = await Document.findOne({ where: { storageKey }, transaction, lock: transaction.LOCK.UPDATE });
+    if (existing) return { document: existing, alreadyRecorded: true };
+
+    const [previous, duplicate] = await Promise.all([
+      Document.findOne({ where: { ...scope, originalName }, order: [['version', 'DESC']], transaction, lock: transaction.LOCK.UPDATE }),
+      Document.findOne({ where: { sha256: hashHex }, attributes: ['id', 'parcelId', 'registrationId', 'transferId', 'category'], transaction }),
+    ]);
+    const version = previous ? previous.version + 1 : 1;
+    await Document.update({ isCurrent: false }, { where: { ...scope, originalName, isCurrent: true }, transaction });
+    const document = await Document.create({
+      ...scope,
+      category,
+      uploadedBy: req.user.id,
+      originalName,
+      storageKey,
+      mimeType,
+      sizeBytes,
+      sha256: hashHex,
+      version,
+      isCurrent: true,
+    }, { transaction });
+
+    if (duplicate) {
+      const parcelId = scope.parcelId ?? (resourceType === 'registrations'
+        ? (await Registration.findByPk(resourceId, { transaction }))?.parcelId
+        : null);
+      const caseId = `DUPDOC-${hashHex.slice(0, 16).toUpperCase()}`;
+      await ForensicFinding.create({
+        parcelId: parcelId || null,
+        caseId,
+        title: 'Potential duplicate document digest',
+        description: `Document ${document.id} has the same SHA-256 digest as stored document ${duplicate.id}. This is a review signal and does not establish fraud.`,
+        finding: `Repeated SHA-256 digest ${hashHex} detected for document records ${duplicate.id} and ${document.id}.`,
+        riskLevel: 'medium',
+        status: 'open',
+        recordedBy: req.user.id,
+      }, { transaction });
+    }
+
+    await recordAuditRequired(req, {
+      action: 'document.upload',
+      entityType: 'document',
+      entityId: document.id,
+      metadata: { ...scope, sha256: document.sha256, version, duplicateDigestDetected: Boolean(duplicate) },
+    }, transaction);
+    return { document, alreadyRecorded: false, duplicateDigestDetected: Boolean(duplicate) };
   });
-  await recordAudit(req, {
-    action: 'document.upload',
-    entityType: 'document',
-    entityId: document.id,
-    metadata: { ...scope, sha256: document.sha256, version },
+  return sendSuccess(res, {
+    data: result.document,
+    statusCode: result.alreadyRecorded ? 200 : 201,
+    message: result.alreadyRecorded ? 'Document already recorded' : result.duplicateDigestDetected ? 'Document uploaded and flagged for authorized review because its digest matches another record.' : 'Document uploaded',
   });
-  return sendSuccess(res, { data: document, statusCode: 201, message: 'Document uploaded' });
 }
 
 router.post(
@@ -412,10 +460,10 @@ router.get('/transfers/:id/documents', asyncHandler(async (req, res) => {
   const transfer = await Transfer.findByPk(transferId);
   if (!transfer) throw new AppError('Transfer not found', 404, 'TRANSFER_NOT_FOUND');
   const participant = [transfer.fromOwnerId, transfer.toOwnerId, transfer.initiatedBy].some((id) => String(id) === String(req.user.id));
-  if (!participant && !hasPermission(req.user, 'document:read') && !hasPermission(req.user, 'document:read:case')) {
+  if (!participant && !hasPermission(req.user, 'document:read') && !hasPermission(req.user, 'document:read:case') && !(await isBoardCaseReader(req.user, transferId))) {
     throw new AppError('You do not have access to this transfer', 403, 'FORBIDDEN');
   }
-  const documents = await Document.findAll({ where: { transferId }, order: [['createdAt', 'DESC']] });
+  const documents = await Document.findAll({ where: { transferId }, attributes: ['id', 'transferId', 'parcelId', 'originalName', 'category', 'mimeType', 'sizeBytes', 'sha256', 'version', 'isCurrent', 'createdAt'], order: [['createdAt', 'DESC']] });
   return sendSuccess(res, { data: documents, message: 'Transfer documents' });
 }));
 

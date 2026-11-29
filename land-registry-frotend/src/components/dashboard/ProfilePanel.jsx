@@ -492,6 +492,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
               ['seller', 'Seller'],
               ['buyer_seller', 'Both'],
               ['investor', 'Property investor'],
+              ['broker', 'Broker · buy and resell'],
             ].map(([mode, label]) => <Button key={mode} type="button" variant={user?.accountType === mode ? 'primary' : 'secondary'} aria-pressed={user?.accountType === mode} disabled={modeBusy} onClick={() => onRequestModeChange?.(mode)}>{label}{user?.accountType === mode ? ' · Current' : ''}</Button>)}
           </div>
           {modeBusy && <small role="status">Sending your approval request…</small>}

@@ -17,6 +17,7 @@ export default function UsersPanel({ user }) {
   );
   const rows = data?.data || [];
   const canManageSuperAdmins = user?.role === 'super_administrator';
+  const canAssignAuthority = canManageSuperAdmins;
   const deletionResource = useResource(
     () => api.listAccountDeletionRequests(),
     `${user?.id}:${version}:deletion-requests`,
@@ -46,12 +47,22 @@ export default function UsersPanel({ user }) {
 
   const changeRole = async (target, role) => {
     let appointmentReference;
+    let authorityIssuer;
+    let endsAt;
+    let reason;
     if (role !== 'user') {
       appointmentReference = window.prompt(`Enter the verified appointment, invitation, or evidence reference for ${role}:`);
       if (!appointmentReference?.trim()) {
         await refresh();
         return;
       }
+      authorityIssuer = window.prompt('Enter the appointing authority or issuing office:');
+      if (!authorityIssuer?.trim()) { await refresh(); return; }
+      endsAt = window.prompt('Enter the appointment end date (YYYY-MM-DD), or leave blank if no end date is recorded:') || null;
+    }
+    if (target.role !== 'user' && role !== target.role) {
+      reason = window.prompt(`Reason for revoking/replacing the existing ${target.role} appointment:`);
+      if (!reason?.trim()) { await refresh(); return; }
     }
     if (!window.confirm(`Assign ${role.replaceAll('_', ' ')} to ${target.fullName || target.email}? Confirm that the appointment evidence and authority were independently reviewed.`)) {
       await refresh();
@@ -61,7 +72,7 @@ export default function UsersPanel({ user }) {
     setError(null);
     setNotice(null);
     try {
-      await api.updateUserRole(target.id, { role, ...(appointmentReference ? { appointmentReference: appointmentReference.trim() } : {}) });
+      await api.updateUserRole(target.id, { role, ...(appointmentReference ? { appointmentReference: appointmentReference.trim(), authorityIssuer: authorityIssuer.trim(), startsAt: new Date().toISOString().slice(0, 10), endsAt } : {}), ...(reason ? { reason: reason.trim() } : {}) });
       setNotice(`${target.fullName || target.email} is now ${role}.`);
       await refresh();
     } catch (err) {
@@ -117,24 +128,24 @@ export default function UsersPanel({ user }) {
               <td style={{ padding: '11px 14px' }}>
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <Users size={14} color="#94a3b8" />
-                  <select
+                    {canAssignAuthority ? <select
                     aria-label={`Change role for ${row.fullName || row.email}`}
                     style={{ ...inputStyle, width: 'auto', padding: '6px 8px', fontSize: '0.8rem' }}
                     value={row.role}
-                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator'].includes(row.role) && !canManageSuperAdmins)}
+                      disabled={busyId === row.id || String(row.id) === String(user?.id) || row.role === 'land_control_board_member'}
                     onChange={(event) => changeRole(row, event.target.value)}
                   >
-                    {['user', 'registrar', 'surveyor', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator'].map((role) => (
-                      <option key={role} value={role} disabled={['system_administrator', 'super_administrator'].includes(role) && !canManageSuperAdmins}>
-                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'System administrator', super_administrator: 'Super administrator' })[role]}
+                    {['user', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator', 'super_administrator'].map((role) => (
+                      <option key={role} value={role}>
+                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'System administrator', super_administrator: 'Super administrator' })[role]}
                       </option>
                     ))}
-                  </select>
+                  </select> : <span style={{ color: '#94a3b8', fontSize: '.74rem' }}>Role assignment: Super Admin</span>}
                   <select
                     aria-label={`Change account status for ${row.fullName || row.email}`}
                     style={{ ...inputStyle, width: 'auto', padding: '6px 8px', fontSize: '0.8rem' }}
                     value={row.status}
-                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator'].includes(row.role) && !canManageSuperAdmins)}
+                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'investigator', 'auditor'].includes(row.role) && !canManageSuperAdmins)}
                     onChange={(event) => changeStatus(row, event.target.value)}
                   >
                     <option value="active">active</option>

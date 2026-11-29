@@ -7,9 +7,14 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // Surveyors work only on requests assigned to their verified staff account.
   // Parcel and document access is scoped by the survey request handlers.
   surveyor: ['profile:read', 'survey:read:assigned', 'survey:review:assigned', 'survey:document:create'],
-  land_control_board_member: ['profile:read', 'land:read', 'board:review'],
-  administrator: ['*'],
-  system_administrator: ['*'],
+  registered_valuer: ['profile:read', 'valuation:create', 'valuation:read:assigned'],
+  // Board members receive parcel/transfer information only through an
+  // application linked to their active Board appointment.
+  land_control_board_member: ['profile:read', 'board:review'],
+  administrator: ['profile:read', 'land:read', 'registration:read', 'transfer:read', 'document:read', 'document:read:case', 'audit:read'],
+  // Operational administration deliberately excludes registry decisions and
+  // professional appointment powers. Super Admin routes use role checks.
+  system_administrator: ['profile:read', 'land:read', 'registration:read', 'transfer:read', 'document:read', 'document:read:case', 'survey:request', 'audit:read'],
   super_administrator: ['*'],
   investigator: ['profile:read', 'land:read', 'investigation:read', 'investigation:update', 'document:read:case'],
   auditor: ['profile:read', 'audit:read', 'land:read', 'registration:read', 'transfer:read'],

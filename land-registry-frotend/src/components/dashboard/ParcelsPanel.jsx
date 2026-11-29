@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LandPlot, Lock, MapPin, Plus, RefreshCw, Search, Unlock, X } from 'lucide-react';
+import { LandPlot, Lock, MapPin, Plus, Printer, RefreshCw, Search, Unlock, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Badge, Button, Card, EmptyState, Field, Modal, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle } from '../ui.jsx';
 import { useResource } from './useResource.js';
@@ -7,15 +7,20 @@ import { useResource } from './useResource.js';
 const emptyForm = {
   parcelNumber: '',
   county: '',
+  countyId: '',
   subCounty: '',
+  subCountyId: '',
   locality: '',
   landControlArea: '',
+  landControlAreaId: '',
   block: '',
   location: '',
-  areaHectares: '',
+  sizeValue: '',
+  sizeUnit: 'hectares',
   latitude: '',
   longitude: '',
 };
+const escapeHtml = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 
 export default function ParcelsPanel({ user }) {
   const [version, setVersion] = useState(0);
@@ -29,14 +34,22 @@ export default function ParcelsPanel({ user }) {
   const [actionError, setActionError] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
   const [examParcel, setExamParcel] = useState(null);
   const [examForm, setExamForm] = useState(null);
   const [examDocuments, setExamDocuments] = useState([]);
   const [examBusy, setExamBusy] = useState(false);
   const [examError, setExamError] = useState('');
   const [examNotice, setExamNotice] = useState('');
+  const [interestDraft, setInterestDraft] = useState({ interestType: 'encumbrance', description: '', reference: '', holder: '', amount: '', currency: 'KES', effectiveAt: '' });
 
-  const canManage = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canManage = ['registrar', 'super_administrator'].includes(user?.role);
+  const jurisdictionResource = useResource(() => api.landJurisdictions(), `${user?.id}:parcel-jurisdictions`, { enabled: Boolean(user) });
+  const jurisdictions = jurisdictionResource.data?.data || [];
+  const selectedCounty = jurisdictions.find((row) => String(row.id) === String(form.countyId));
+  const subCountyOptions = selectedCounty?.subCounties || [];
+  const selectedSubCounty = subCountyOptions.find((row) => String(row.id) === String(form.subCountyId));
+  const areaOptions = selectedSubCounty?.landControlAreas || [];
   const { data, loading, error, reload } = useResource(
     () => api.listParcels({ limit: 100 }),
     `${user?.id}:${version}`,
@@ -72,14 +85,37 @@ export default function ParcelsPanel({ user }) {
     setDetailLoading(true);
     setActionError(null);
     try {
-      const [parcel, ownerships] = await Promise.all([api.getParcel(id), api.parcelOwnerships(id)]);
-      setDetail({ ...parcel.data, ownerships: ownerships.data || [] });
+      const [parcel, ownerships, interests] = await Promise.all([api.getParcel(id), api.parcelOwnerships(id), api.parcelInterests(id)]);
+      setDetail({ ...parcel.data, ownerships: ownerships.data || [], interests: interests.data || [] });
     } catch (err) {
       setActionError(err.message || 'Unable to load parcel details.');
       setDetail(null);
     } finally {
       setDetailLoading(false);
     }
+  };
+
+  const printParcelReport = async () => {
+    if (!detail?.id) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) { setActionError('Allow pop-ups for this site to print the parcel report.'); return; }
+    setReportBusy(true); setActionError(null);
+    try {
+      const { data: report } = await api.parcelReport(detail.id);
+      const parcel = report.parcel;
+      const valueRows = [
+        ['Parcel reference', parcel.parcelNumber], ['County', parcel.county], ['Sub-county', parcel.subCounty], ['Locality', parcel.locality],
+        ['Land control area', parcel.landControlArea], ['Location source', parcel.locationSource], ['Cadastral reference', parcel.cadastralReference],
+        ['Size', parcel.sizeValue ? `${parcel.sizeValue} ${parcel.sizeUnit}` : parcel.areaHectares ? `${parcel.areaHectares} hectares` : 'Not recorded'],
+        ['Tenure', parcel.tenure], ['Land use', parcel.landUse], ['Registry status', parcel.status], ['Verification status', parcel.verificationStatus], ['Marketplace status', parcel.marketplaceStatus],
+      ].map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value || 'Not recorded')}</td></tr>`).join('');
+      const ownerRows = (parcel.ownerships || []).map((row) => `<tr><td>${escapeHtml(row.owner?.fullName || `User #${row.ownerId}`)}</td><td>${escapeHtml(row.sharePercent)}%</td><td>${row.isCurrent ? 'Current' : `Ended ${escapeHtml(row.endedAt || '')}`}</td></tr>`).join('') || '<tr><td colspan="3">No ownership rows in this report scope.</td></tr>';
+      const documentRows = (parcel.documents || []).map((row) => `<tr><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.version)}</td><td>${row.isCurrent ? 'Current' : 'Superseded'}</td><td class="digest">${escapeHtml(row.sha256 || 'Not recorded')}</td></tr>`).join('') || '<tr><td colspan="4">No document metadata recorded.</td></tr>';
+      const transferRows = (parcel.transfers || []).map((row) => `<tr><td>${escapeHtml(row.id)}</td><td>${escapeHtml(row.status)}</td><td>${escapeHtml(row.boardConsentRequired ?? 'Not assessed')}</td><td>${escapeHtml(row.boardConsentStatus || 'Not assessed')}</td></tr>`).join('') || '<tr><td colspan="4">No transfer records found.</td></tr>';
+      const page = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(report.reportId)}</title><style>body{font:14px Arial,sans-serif;color:#172033;margin:32px}h1{margin-bottom:4px}h2{margin:24px 0 8px}small,.muted{color:#526078}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #ccd4df;padding:8px;text-align:left;vertical-align:top}th{background:#eef3f8}.digest{font:11px monospace;word-break:break-all}.notice{margin-top:18px;padding:12px;background:#f5f7fa}</style></head><body><h1>Parcel registry report</h1><p>${escapeHtml(report.reportId)} · generated ${escapeHtml(report.generatedAt)}</p><p class="muted">${escapeHtml(report.authority)}</p><h2>Parcel and registry status</h2><table>${valueRows}</table><h2>Ownership records in report scope</h2><table><thead><tr><th>Proprietor</th><th>Share</th><th>Status</th></tr></thead><tbody>${ownerRows}</tbody></table><h2>Document integrity references</h2><table><thead><tr><th>Category</th><th>Version</th><th>Status</th><th>SHA-256</th></tr></thead><tbody>${documentRows}</tbody></table><h2>Transfer records</h2><table><thead><tr><th>Reference</th><th>Status</th><th>Consent applicable</th><th>Consent status</th></tr></thead><tbody>${transferRows}</tbody></table><div class="notice"><strong>Limitations</strong><ul>${report.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul><p>Report SHA-256: <span class="digest">${escapeHtml(report.sha256)}</span></p></div></body></html>`;
+      printWindow.document.open(); printWindow.document.write(page); printWindow.document.close();
+    } catch (err) { printWindow.close(); setActionError(err.message || 'Unable to prepare the parcel report.'); }
+    finally { setReportBusy(false); }
   };
 
   const createParcel = async (event) => {
@@ -90,12 +126,16 @@ export default function ParcelsPanel({ user }) {
       await api.createParcel({
         parcelNumber: form.parcelNumber,
         county: form.county,
+        countyId: form.countyId ? Number(form.countyId) : undefined,
         subCounty: form.subCounty || undefined,
+        subCountyId: form.subCountyId ? Number(form.subCountyId) : undefined,
         locality: form.locality || undefined,
         landControlArea: form.landControlArea || undefined,
+        landControlAreaId: form.landControlAreaId ? Number(form.landControlAreaId) : undefined,
         block: form.block || undefined,
         location: form.location || undefined,
-        areaHectares: form.areaHectares ? Number(form.areaHectares) : undefined,
+        sizeValue: form.sizeValue ? Number(form.sizeValue) : undefined,
+        sizeUnit: form.sizeUnit,
         latitude: form.latitude ? Number(form.latitude) : undefined,
         longitude: form.longitude ? Number(form.longitude) : undefined,
       });
@@ -107,6 +147,36 @@ export default function ParcelsPanel({ user }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const createInterest = async (event) => {
+    event.preventDefault();
+    if (!detail?.id) return;
+    setBusy(true); setActionError(null);
+    try {
+      await api.createParcelInterest(detail.id, {
+        ...interestDraft,
+        amount: interestDraft.amount ? Number(interestDraft.amount) : null,
+        effectiveAt: interestDraft.effectiveAt || null,
+        reference: interestDraft.reference || null,
+        holder: interestDraft.holder || null,
+      });
+      setInterestDraft({ interestType: 'encumbrance', description: '', reference: '', holder: '', amount: '', currency: 'KES', effectiveAt: '' });
+      await openDetail(detail.id);
+      await refresh();
+    } catch (err) { setActionError(err.message || 'Unable to record this parcel interest.'); }
+    finally { setBusy(false); }
+  };
+
+  const closeInterest = async (interest) => {
+    const reason = window.prompt(`Reason for marking ${interest.interestType} ${interest.reference || `#${interest.id}`} as discharged/withdrawn/expired:`);
+    if (!reason?.trim()) return;
+    const status = window.prompt('Enter new status: discharged, withdrawn, or expired', 'discharged');
+    if (!['discharged', 'withdrawn', 'expired'].includes(status)) return;
+    setBusy(true); setActionError(null);
+    try { await api.updateParcelInterest(detail.id, interest.id, { status, reason: reason.trim() }); await openDetail(detail.id); await refresh(); }
+    catch (err) { setActionError(err.message || 'Unable to update parcel interest.'); }
+    finally { setBusy(false); }
   };
 
   const toggleFreeze = async (parcel) => {
@@ -252,13 +322,14 @@ export default function ParcelsPanel({ user }) {
         {showCreate && canManage && (
           <form onSubmit={createParcel} style={{ background: 'rgba(2,6,23,0.5)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '1rem', marginBottom: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <Field label="Parcel number *"><input style={inputStyle} required value={form.parcelNumber} onChange={(event) => setForm({ ...form, parcelNumber: event.target.value })} /></Field>
-            <Field label="County *"><input style={inputStyle} required value={form.county} onChange={(event) => setForm({ ...form, county: event.target.value })} /></Field>
-            <Field label="Sub-county"><input style={inputStyle} value={form.subCounty} onChange={(event) => setForm({ ...form, subCounty: event.target.value })} /></Field>
+            {jurisdictions.length ? <Field label="County *"><select style={inputStyle} required value={form.countyId} onChange={(event) => { const row = jurisdictions.find((item) => String(item.id) === event.target.value); setForm({ ...form, countyId: event.target.value, county: row?.name || '', subCountyId: '', subCounty: '', landControlAreaId: '', landControlArea: '' }); }}><option value="">Select configured county</option>{jurisdictions.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field> : <Field label="County *"><input style={inputStyle} required value={form.county} onChange={(event) => setForm({ ...form, county: event.target.value })} /></Field>}
+            {selectedCounty ? <Field label="Sub-county"><select style={inputStyle} value={form.subCountyId} onChange={(event) => { const row = subCountyOptions.find((item) => String(item.id) === event.target.value); setForm({ ...form, subCountyId: event.target.value, subCounty: row?.name || '', landControlAreaId: '', landControlArea: '' }); }}><option value="">Select sub-county</option>{subCountyOptions.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field> : <Field label="Sub-county"><input style={inputStyle} value={form.subCounty} onChange={(event) => setForm({ ...form, subCounty: event.target.value })} /></Field>}
             <Field label="Locality"><input style={inputStyle} value={form.locality} onChange={(event) => setForm({ ...form, locality: event.target.value })} /></Field>
-            <Field label="Land control area"><input style={inputStyle} value={form.landControlArea} onChange={(event) => setForm({ ...form, landControlArea: event.target.value })} /></Field>
+            {selectedSubCounty ? <Field label="Land Control Area"><select style={inputStyle} value={form.landControlAreaId} onChange={(event) => { const row = areaOptions.find((item) => String(item.id) === event.target.value); setForm({ ...form, landControlAreaId: event.target.value, landControlArea: row?.name || '' }); }}><option value="">Select Area (optional)</option>{areaOptions.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field> : <Field label="Land Control Area"><input style={inputStyle} value={form.landControlArea} onChange={(event) => setForm({ ...form, landControlArea: event.target.value })} /></Field>}
             <Field label="Block"><input style={inputStyle} value={form.block} onChange={(event) => setForm({ ...form, block: event.target.value })} /></Field>
             <Field label="Location"><input style={inputStyle} value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} /></Field>
-            <Field label="Area (hectares)"><input style={inputStyle} type="number" step="0.0001" min="0" value={form.areaHectares} onChange={(event) => setForm({ ...form, areaHectares: event.target.value })} /></Field>
+            <Field label="Parcel size"><input style={inputStyle} type="number" step="0.0001" min="0" value={form.sizeValue} onChange={(event) => setForm({ ...form, sizeValue: event.target.value })} /></Field>
+            <Field label="Size unit"><select style={inputStyle} value={form.sizeUnit} onChange={(event) => setForm({ ...form, sizeUnit: event.target.value })}><option value="hectares">Hectares</option><option value="acres">Acres</option><option value="square_metres">Square metres</option></select></Field>
             <Field label="Latitude"><input style={inputStyle} type="number" step="0.0000001" value={form.latitude} onChange={(event) => setForm({ ...form, latitude: event.target.value })} /></Field>
             <Field label="Longitude"><input style={inputStyle} type="number" step="0.0000001" value={form.longitude} onChange={(event) => setForm({ ...form, longitude: event.target.value })} /></Field>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
@@ -271,7 +342,7 @@ export default function ParcelsPanel({ user }) {
         {actionError && <Notice tone="error" style={{ marginBottom: '0.8rem' }}>{actionError}</Notice>}
         {loading ? <Spinner label="Loading parcels…" /> : error ? <Notice tone="error">{error}</Notice> : (
           <Table
-            columns={['Parcel', 'County', 'Status', 'Area', 'Updated', 'Actions']}
+            columns={['Parcel', 'County', 'Registry', 'Verification / marketplace', 'Area', 'Updated', 'Actions']}
             rows={parcels}
             empty="No parcels are visible to your account yet."
             renderRow={(parcel) => (
@@ -279,7 +350,8 @@ export default function ParcelsPanel({ user }) {
                 <td style={{ padding: '11px 14px', fontWeight: 700, color: '#38bdf8' }}>{parcel.parcelNumber}</td>
                 <td style={{ padding: '11px 14px', color: '#cbd5e1' }}>{parcel.county}{parcel.block ? ` · ${parcel.block}` : ''}</td>
                 <td style={{ padding: '11px 14px' }}><StatusBadge status={parcel.status} /></td>
-                <td style={{ padding: '11px 14px', color: '#cbd5e1' }}>{parcel.areaHectares ? `${parcel.areaHectares} ha` : '—'}</td>
+                <td style={{ padding: '11px 14px' }}><div><StatusBadge status={parcel.verificationStatus || 'unverified'} /></div><div style={{ marginTop: 4 }}><StatusBadge status={parcel.marketplaceStatus || 'not_listed'} /></div></td>
+                <td style={{ padding: '11px 14px', color: '#cbd5e1' }}>{parcel.sizeValue ? `${parcel.sizeValue} ${String(parcel.sizeUnit || 'hectares').replace('_', ' ')}` : parcel.areaHectares ? `${parcel.areaHectares} hectares` : '—'}</td>
                 <td style={{ padding: '11px 14px', color: '#94a3b8', fontSize: '0.8rem' }}>{formatDate(parcel.updatedAt)}</td>
                 <td style={{ padding: '11px 14px' }}>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -302,9 +374,12 @@ export default function ParcelsPanel({ user }) {
         {detailLoading ? <Spinner label="Loading parcel details…" /> : detail && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <Button variant="secondary" disabled={reportBusy} onClick={() => void printParcelReport()}><Printer size={13} /> {reportBusy ? 'Preparing report…' : 'Print registry report'}</Button>
               <StatusBadge status={detail.status} />
+              <StatusBadge status={detail.verificationStatus || 'unverified'} />
+              <StatusBadge status={detail.marketplaceStatus || 'not_listed'} />
               <Badge tone="neutral"><MapPin size={12} /> {detail.county}{detail.location ? ` · ${detail.location}` : ''}</Badge>
-              <Badge tone="neutral"><LandPlot size={12} /> {detail.areaHectares ? `${detail.areaHectares} ha` : 'Area not recorded'}</Badge>
+              <Badge tone="neutral"><LandPlot size={12} /> {detail.sizeValue ? `${detail.sizeValue} ${String(detail.sizeUnit || 'hectares').replace('_', ' ')}` : detail.areaHectares ? `${detail.areaHectares} hectares` : 'Area not recorded'}</Badge>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, color: '#cbd5e1', fontSize: '.82rem' }}>
               <span>Sub-county: {detail.subCounty || 'Not recorded'}</span>
@@ -312,6 +387,20 @@ export default function ParcelsPanel({ user }) {
               <span>Land control area: {detail.landControlArea || 'Not recorded'}</span>
               <span>Land use: {detail.landUse || 'Not recorded'}</span>
               <span>Map source: {detail.locationSource === 'official_cadastral' ? 'Official cadastral (cited)' : detail.locationSource === 'user_submitted' ? 'User submitted' : 'Approximate / not cadastral'}</span>
+            </div>
+            <div>
+              <h4 style={{ margin: '0 0 6px 0', color: '#e2e8f0' }}>Charges, cautions, restrictions and encumbrances</h4>
+              {(detail.interests || []).length === 0 ? <EmptyState>No structured parcel interests are recorded.</EmptyState> : <div style={{ display: 'grid', gap: 7 }}>{detail.interests.map((row) => <div key={row.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'rgba(2,6,23,0.5)', borderRadius: 8, padding: '9px 10px' }}><div><strong style={{ color: '#f8fafc' }}>{row.interestType.replaceAll('_', ' ')} · {row.status}</strong><div style={{ color: '#cbd5e1', fontSize: '.82rem' }}>{row.reference || 'No reference'} · {row.description}</div><div style={{ color: '#94a3b8', fontSize: '.76rem' }}>{row.holder || 'Holder not recorded'}{row.amount ? ` · ${row.currency || ''} ${row.amount}` : ''}{row.effectiveAt ? ` · Effective ${row.effectiveAt}` : ''}</div></div>{canManage && row.status === 'active' && <Button variant="secondary" disabled={busy} onClick={() => closeInterest(row)}>Update status</Button>}</div>)}</div>}
+              {canManage && <form onSubmit={createInterest} style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 8 }}>
+                <Field label="Interest type"><select style={inputStyle} value={interestDraft.interestType} onChange={(event) => setInterestDraft({ ...interestDraft, interestType: event.target.value })}><option value="encumbrance">Encumbrance</option><option value="charge">Charge</option><option value="caution">Caution</option><option value="restriction">Restriction</option></select></Field>
+                <Field label="Reference"><input style={inputStyle} value={interestDraft.reference} onChange={(event) => setInterestDraft({ ...interestDraft, reference: event.target.value })} /></Field>
+                <Field label="Holder"><input style={inputStyle} value={interestDraft.holder} onChange={(event) => setInterestDraft({ ...interestDraft, holder: event.target.value })} /></Field>
+                <Field label="Amount"><input type="number" min="0" step="0.01" style={inputStyle} value={interestDraft.amount} onChange={(event) => setInterestDraft({ ...interestDraft, amount: event.target.value })} /></Field>
+                <Field label="Currency"><input maxLength="3" style={inputStyle} value={interestDraft.currency} onChange={(event) => setInterestDraft({ ...interestDraft, currency: event.target.value })} /></Field>
+                <Field label="Effective date"><input type="date" style={inputStyle} value={interestDraft.effectiveAt} onChange={(event) => setInterestDraft({ ...interestDraft, effectiveAt: event.target.value })} /></Field>
+                <Field label="Description"><input required minLength="5" style={inputStyle} value={interestDraft.description} onChange={(event) => setInterestDraft({ ...interestDraft, description: event.target.value })} /></Field>
+                <Button type="submit" disabled={busy || interestDraft.description.trim().length < 5}><Plus size={14} /> Record interest</Button>
+              </form>}
             </div>
             <div>
               <h4 style={{ margin: '0 0 6px 0', color: '#e2e8f0' }}>Current ownership</h4>

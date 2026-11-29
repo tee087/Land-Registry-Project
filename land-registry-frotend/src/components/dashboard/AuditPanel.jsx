@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Filter, RefreshCw } from 'lucide-react';
+import { Download, Filter, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Button, Card, Field, Notice, Spinner, Table, formatDate, inputStyle } from '../ui.jsx';
 import { useResource } from './useResource.js';
@@ -8,6 +8,8 @@ export default function AuditPanel({ user }) {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ entityType: '', action: '', fromDate: '', toDate: '' });
   const [applied, setApplied] = useState({ entityType: '', action: '', fromDate: '', toDate: '' });
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const { data, loading, error, reload } = useResource(
     () => api.listAuditLogs({ ...applied, page, limit: 20 }),
@@ -23,12 +25,24 @@ export default function AuditPanel({ user }) {
     setApplied({ ...filters });
   };
 
+  const exportReport = async () => {
+    setExportBusy(true); setExportError('');
+    try {
+      const result = await api.downloadAuditReport(applied);
+      const url = URL.createObjectURL(result.blob);
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = result.filename || 'land-registry-audit-report.csv'; anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) { setExportError(err.message || 'Unable to export the audit report.'); }
+    finally { setExportBusy(false); }
+  };
+
   return (
     <Card
       title="Audit trail"
       subtitle="Append-only record of security-relevant actions. Metadata is shown exactly as recorded."
-      actions={<Button variant="secondary" onClick={reload}><RefreshCw size={14} /> Refresh</Button>}
+      actions={<><Button variant="secondary" onClick={reload}><RefreshCw size={14} /> Refresh</Button><Button variant="secondary" onClick={() => void exportReport()} disabled={exportBusy}><Download size={14} /> {exportBusy ? 'Preparing…' : 'Export CSV'}</Button></>}
     >
+      {exportError && <Notice tone="error">{exportError}</Notice>}
       <form onSubmit={apply} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.7rem', marginBottom: '1rem' }}>
         <Field label="Entity type">
           <input style={inputStyle} value={filters.entityType} onChange={(event) => setFilters({ ...filters, entityType: event.target.value })} placeholder="e.g. land_parcel" />

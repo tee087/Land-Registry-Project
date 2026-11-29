@@ -13,7 +13,7 @@ import { AppError } from '../../utils/responseHandler.js';
 import { verifyHuman } from '../../services/human-verification.service.js';
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const privilegedRoles = new Set(['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'investigator', 'auditor']);
+const privilegedRoles = new Set(['registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'investigator', 'auditor']);
 const googleClient = env.googleClientId ? new OAuth2Client(env.googleClientId) : null;
 function encryptionKey() { return Buffer.from(env.mfaEncryptionKey || '', 'hex'); }
 function encryptSecret(secret) {

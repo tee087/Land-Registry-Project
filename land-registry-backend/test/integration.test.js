@@ -223,7 +223,7 @@ test('end-to-end registry workflow over the real API and database', async (t) =>
     const submit = await request(app)
       .post('/api/registrations')
       .set(auth(owner1Token))
-      .send({ parcelId: created.parcelId });
+      .send({ parcelId: created.parcelId, ownershipDeclaration: true });
     assert.equal(submit.status, 201, submit.text);
     registrationId = submit.body.data.id;
     created.registrationIds.push(registrationId);
@@ -231,7 +231,7 @@ test('end-to-end registry workflow over the real API and database', async (t) =>
     const duplicate = await request(app)
       .post('/api/registrations')
       .set(auth(owner1Token))
-      .send({ parcelId: created.parcelId });
+      .send({ parcelId: created.parcelId, ownershipDeclaration: true });
     assert.equal(duplicate.status, 409);
     assert.equal(duplicate.body.error.code, 'REGISTRATION_PENDING');
 
@@ -253,6 +253,13 @@ test('end-to-end registry workflow over the real API and database', async (t) =>
     assert.equal(ownerships.body.data.length, 1);
     assert.equal(ownerships.body.data[0].ownerId, owner1.id);
     assert.equal(ownerships.body.data[0].isCurrent, true);
+
+    const unauthorizedClaim = await request(app)
+      .post('/api/registrations')
+      .set(auth(owner2Token))
+      .send({ parcelId: created.parcelId, ownershipDeclaration: true });
+    assert.equal(unauthorizedClaim.status, 409, unauthorizedClaim.text);
+    assert.equal(unauthorizedClaim.body.error.code, 'PARCEL_ALREADY_OWNED');
 
     const outbox = await BlockchainTransaction.findOne({
       where: { entityType: 'registration', entityId: registrationId },

@@ -14,7 +14,7 @@ import env from '../../config/environment.js';
 import { createRateLimitStore } from '../../config/redis-rate-limit.js';
 
 const router = Router();
-const modeSchema = z.object({ requestedAccountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor']) }).strict();
+const modeSchema = z.object({ requestedAccountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor', 'broker']) }).strict();
 const approvalSchema = z.object({ token: z.string().min(40).max(100) }).strict();
 const requestLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000,
@@ -39,7 +39,7 @@ router.post('/request', authenticate, requestLimiter, validate(modeSchema), asyn
   let alreadyPending = false;
   await User.sequelize.transaction(async (transaction) => {
     const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
-    if (!user || user.role !== 'user') throw new AppError('Only standard buyer, seller, and investor accounts can request an account mode change.', 403, 'ACCOUNT_MODE_NOT_APPLICABLE');
+    if (!user || user.role !== 'user') throw new AppError('Only standard property accounts can request an account mode change.', 403, 'ACCOUNT_MODE_NOT_APPLICABLE');
     if (req.body.requestedAccountType === user.accountType) throw new AppError('Your account is already in that mode.', 409, 'ACCOUNT_MODE_UNCHANGED');
     const existing = await AccountModeRequest.findOne({ where: { userId: user.id, status: 'pending' }, order: [['createdAt', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     if (existing && existing.expiresAt > new Date() && existing.requestedAccountType === req.body.requestedAccountType) {

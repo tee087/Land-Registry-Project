@@ -1,10 +1,18 @@
 import { ConnectionError, UniqueConstraintError, ValidationError, ForeignKeyConstraintError } from 'sequelize';
+import { ZodError } from 'zod';
 import env from '../config/environment.js';
 import { AppError, sendError } from '../utils/responseHandler.js';
 
 /** Translate known library errors into AppErrors. Returns null if unknown. */
 function normalize(err) {
   if (err instanceof AppError) return err;
+
+  if (err instanceof ZodError) {
+    return new AppError('Request validation failed', 422, 'VALIDATION_ERROR', err.issues.map((issue) => ({
+      field: issue.path.join('.'),
+      message: issue.message,
+    })));
+  }
 
   // body-parser errors
   if (err.type === 'entity.too.large') return new AppError('Request body too large', 413, 'PAYLOAD_TOO_LARGE');

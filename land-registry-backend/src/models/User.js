@@ -12,7 +12,7 @@ const User = sequelize.define('User', {
   walletAddress: { type: DataTypes.STRING(42), allowNull: true, unique: true, field: 'wallet_address' },
   passwordHash: { type: DataTypes.STRING(255), allowNull: false, field: 'password_hash' },
   // Legacy database enum values are migrated to these roles; they are not assignable by the app.
-  role: { type: DataTypes.ENUM('user', 'registrar', 'surveyor', 'land_control_board_member', 'system_administrator', 'super_administrator', 'investigator', 'auditor'), allowNull: false, defaultValue: 'user' },
+  role: { type: DataTypes.ENUM('user', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'system_administrator', 'super_administrator', 'investigator', 'auditor'), allowNull: false, defaultValue: 'user' },
   status: { type: DataTypes.ENUM('pending', 'active', 'suspended', 'disabled'), allowNull: false, defaultValue: 'active' },
   emailVerifiedAt: { type: DataTypes.DATE, allowNull: true, field: 'email_verified_at' },
   mfaSecretEncrypted: { type: DataTypes.TEXT, allowNull: true, field: 'mfa_secret_encrypted' },

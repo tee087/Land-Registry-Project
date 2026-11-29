@@ -10,6 +10,9 @@ import notificationRoutes from '../modules/notifications/notification.routes.js'
 import evidenceRoutes from '../modules/evidence/evidence.routes.js';
 import blockchainRoutes from '../modules/blockchain/blockchain.routes.js';
 import surveyRoutes from '../modules/land/survey.routes.js';
+import boardRoutes from '../modules/land/board.routes.js';
+import marketplaceRoutes from '../modules/marketplace/marketplace.routes.js';
+import reportRoutes from '../modules/reports/report.routes.js';
 
 const router = Router();
 router.use(healthRoutes);
@@ -18,6 +21,9 @@ router.use('/users', userRoutes);
 router.use('/account-mode', accountModeRoutes);
 router.use(landRoutes);
 router.use(surveyRoutes);
+router.use('/board', boardRoutes);
+router.use('/marketplace', marketplaceRoutes);
+router.use('/reports', reportRoutes);
 router.use(documentRoutes);
 router.use(auditRoutes);
 router.use(notificationRoutes);

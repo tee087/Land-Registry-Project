@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileCheck2, FileUp, RefreshCw, Ruler, Send, ShieldCheck } from 'lucide-react';
+import { Download, FileCheck2, FileUp, RefreshCw, Ruler, Send, ShieldCheck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Badge, Button, Card, EmptyState, Field, Notice, Spinner, StatusBadge, formatDate, inputStyle } from '../ui.jsx';
 import { useResource } from './useResource.js';
@@ -163,6 +163,25 @@ export default function SurveyRequestsPanel({ user }) {
     }
   };
 
+  const downloadReport = async (request) => {
+    setBusy(true);
+    setDocumentError('');
+    try {
+      const result = await api.surveyReport(request.id);
+      const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = window.document.createElement('a');
+      anchor.href = url;
+      anchor.download = `land-registry-survey-${request.id}-report.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (requestError) {
+      setDocumentError(requestError.message || 'Unable to generate this survey report.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <Card title={isSurveyor ? 'Surveyor review desk' : 'Survey requests'} subtitle={isSurveyor ? 'Only work assigned to your appointed account appears here. Keep findings in the survey record; registry title and ownership remain separate.' : 'Submit and track parcel survey work separately from title, ownership, and marketplace records.'} actions={<Button variant="secondary" onClick={refresh} disabled={loading}><RefreshCw size={14} /> Refresh</Button>}>
@@ -202,7 +221,7 @@ export default function SurveyRequestsPanel({ user }) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><strong style={{ color: '#f8fafc' }}>#{request.id} · {request.parcel?.parcelNumber || `Parcel ${request.parcelId}`}</strong><StatusBadge status={request.status} /></div>
                       <div style={{ color: '#94a3b8', fontSize: '.82rem', marginTop: 5 }}>{label(request.requestType)} · {request.parcel?.county || 'County not recorded'} · submitted {formatDate(request.createdAt)}</div>
                     </div>
-                    <Button variant="secondary" onClick={() => openDocuments(request)}><FileCheck2 size={14} /> {openId === request.id ? 'Hide files' : 'Documents & details'}</Button>
+                    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}><Button variant="secondary" disabled={busy} onClick={() => downloadReport(request)}><Download size={14} /> Report</Button><Button variant="secondary" onClick={() => openDocuments(request)}><FileCheck2 size={14} /> {openId === request.id ? 'Hide files' : 'Documents & details'}</Button></div>
                   </div>
                   <p style={{ color: '#d3deed', margin: '10px 0', fontSize: '.88rem' }}>{request.details}</p>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', color: '#a9bad0', fontSize: '.78rem' }}>

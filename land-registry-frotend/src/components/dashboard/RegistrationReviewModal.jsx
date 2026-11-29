@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, FileCheck2, Flag, ShieldCheck } from 'lucide-react';
+import { Download, FileCheck2, Flag, ShieldCheck, Upload } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Badge, Button, Card, EmptyState, Field, Modal, Notice, Spinner, StatusBadge, formatDate, inputStyle, shortHash } from '../ui.jsx';
 import { useResource } from './useResource.js';
@@ -44,11 +44,13 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [docChecks, setDocChecks] = useState({});
+  const [documentFile, setDocumentFile] = useState(null);
+  const [documentCategory, setDocumentCategory] = useState('title');
 
   const resource = useResource(() => api.getRegistration(registrationId), `${registrationId}:${version}`, { enabled: Boolean(registrationId) });
   const registration = resource.data?.data;
   const parcel = registration?.parcel;
-  const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canReview = ['registrar', 'super_administrator'].includes(user?.role);
   const isApplicant = String(registration?.applicantId) === String(user?.id);
   const stageIndex = STAGES.findIndex(([key]) => key === registration?.reviewStage);
   const nextStage = STAGES[stageIndex + 1];
@@ -103,6 +105,25 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
     }
   };
 
+  const downloadReport = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.registrationReport(registrationId);
+      const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `land-registry-verification-${registrationId}-report.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err.message || 'Unable to generate this verification report.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const verifyDocument = async (doc) => {
     setDocChecks((current) => ({ ...current, [doc.id]: { loading: true } }));
     try {
@@ -124,6 +145,24 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setError(err.message || 'Unable to download this document.');
+    }
+  };
+
+  const uploadSupportingDocument = async (event) => {
+    event.preventDefault();
+    if (!documentFile) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.uploadDocumentToRegistration(registrationId, documentFile, documentCategory);
+      setNotice(result.message || 'Supporting document uploaded.');
+      setDocumentFile(null);
+      setVersion((value) => value + 1);
+      onUpdated?.();
+    } catch (err) {
+      setError(err.message || 'Unable to upload this document.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -150,7 +189,7 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
           {error && <Notice tone="error">{error}</Notice>}
           {notice && <Notice tone="success">{notice}</Notice>}
 
-          <Card title="Application record" subtitle={`Reference #${registration.id} · submitted ${formatDate(registration.createdAt)}`}>
+          <Card title="Application record" subtitle={`Reference #${registration.id} · submitted ${formatDate(registration.createdAt)}`} actions={<Button variant="secondary" disabled={busy} onClick={downloadReport}><Download size={14} /> Report</Button>}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               <StatusBadge status={registration.status} />
               <Badge tone="info">{STAGES.find(([key]) => key === registration.reviewStage)?.[1] || 'Document review'}</Badge>
@@ -182,6 +221,11 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
           </Card>
 
           <Card title="Supporting documents" subtitle="File digests are SHA-256 integrity references. A matching digest does not independently establish legal authenticity.">
+            {isApplicant && !['approved', 'rejected'].includes(registration.status) && <form onSubmit={uploadSupportingDocument} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 12 }}>
+              <Field label="Document type"><select style={inputStyle} value={documentCategory} onChange={(event) => setDocumentCategory(event.target.value)}><option value="title">Title document</option><option value="identity">Identity document</option><option value="survey_plan">Survey plan</option><option value="official_search">Official search</option><option value="consent">Consent</option><option value="supporting">Other supporting document</option></select></Field>
+              <Field label="PDF, JPEG, PNG or TIFF"><input type="file" accept="application/pdf,image/jpeg,image/png,image/tiff" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} /></Field>
+              <Button type="submit" disabled={busy || !documentFile}><Upload size={14} /> Upload</Button>
+            </form>}
             {!documents.length ? <EmptyState>No documents are attached to this registration, parcel, or recorded transfer.</EmptyState> : (
               <div style={{ display: 'grid', gap: 8 }}>
                 {documents.map((doc) => {

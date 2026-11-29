@@ -6,13 +6,14 @@ import User from '../../models/User.js';
 import RefreshToken from '../../models/RefreshToken.js';
 import AuthToken from '../../models/AuthToken.js';
 import AccountDeletionRequest from '../../models/AccountDeletionRequest.js';
+import AuthorityRoleAssignment from '../../models/AuthorityRoleAssignment.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorizeRoles } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { updateProfileSchema, updateUserStatusSchema, updateUserRoleSchema, changePasswordSchema, reviewerAccessRequestSchema, profileAvatarSchema, accountDeletionRequestSchema, accountDeletionReviewSchema } from '../auth/auth.validation.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { recordAudit, notify } from '../../services/audit.service.js';
+import { recordAudit, recordAuditRequired, notify } from '../../services/audit.service.js';
 import { changePassword } from '../auth/auth.service.js';
 import { sendReviewerAccessRequest } from '../../services/email.service.js';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +32,7 @@ const reviewerRequestLimiter = rateLimit({
   ...(env.redisUrl ? { store: createRateLimitStore('reviewer-access-request') } : {}),
 });
 const ADMIN_ROLES = ['administrator', 'system_administrator', 'super_administrator'];
-const PRIVILEGED_ASSIGNMENTS = ['registrar', 'surveyor', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator'];
+const PRIVILEGED_ASSIGNMENTS = ['registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator', 'super_administrator'];
 
 async function ensureAnotherActiveSuperAdministrator(target, action, nextValue, transaction) {
   const wouldRemoveActiveSuper = target.role === 'super_administrator' && target.status === 'active'
@@ -304,33 +305,71 @@ router.patch('/:id/status', authorizeRoles(...ADMIN_ROLES), validate(updateUserS
 }));
 
 router.patch('/:id/role', authorizeRoles(...ADMIN_ROLES), validate(updateUserRoleSchema), asyncHandler(async (req, res) => {
-  const target = await User.findByPk(req.params.id);
-  if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-  if (req.body.role === 'surveyor' && (!target.emailVerifiedAt || target.status !== 'active')) {
-    throw new AppError('A Surveyor appointment requires an active account with a verified email address.', 409, 'SURVEYOR_ACCOUNT_NOT_VERIFIED');
-  }
-  if (String(target.id) === String(req.user.id) || (target.role === 'super_administrator' && req.user.role !== 'super_administrator')
-    || (['administrator', 'system_administrator'].includes(target.role) && req.user.role !== 'super_administrator')) {
-    throw new AppError('Administrator roles cannot be changed through this action.', 403, 'ADMIN_ROLE_PROTECTED');
-  }
-  if (['system_administrator', 'super_administrator'].includes(req.body.role) && req.user.role !== 'super_administrator') {
-    throw new AppError('Only a super administrator can appoint system administrators.', 403, 'SUPER_ADMIN_REQUIRED');
-  }
+  if (req.body.role === 'land_control_board_member') throw new AppError('Land Control Board access is controlled only by a dated Board appointment.', 403, 'BOARD_APPOINTMENT_REQUIRED');
   if (req.body.role !== 'user' && !PRIVILEGED_ASSIGNMENTS.includes(req.body.role)) throw new AppError('Unsupported account role.', 422, 'INVALID_ROLE');
-  await ensureAnotherActiveSuperAdministrator(target, 'role', req.body.role);
-  const previousRole = target.role;
-  target.role = req.body.role;
-  await target.save();
-  await recordAudit(req, {
-    action: 'user.role.update',
-    entityType: 'user',
-    entityId: target.id,
-    metadata: { from: previousRole, to: target.role, appointmentReference: req.body.appointmentReference || null },
+  if (req.user.role !== 'super_administrator' && req.body.role !== 'user') throw new AppError('Only a super administrator can assign authority and professional roles.', 403, 'SUPER_ADMIN_REQUIRED');
+
+  const result = await User.sequelize.transaction(async (transaction) => {
+    const target = await User.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+    if (req.body.role === 'land_control_board_member' || target.role === 'land_control_board_member') throw new AppError('Land Control Board access is controlled only by a dated Board appointment.', 403, 'BOARD_APPOINTMENT_REQUIRED');
+    if (String(target.id) === String(req.user.id) || (target.role === 'super_administrator' && req.user.role !== 'super_administrator')
+      || (['administrator', 'system_administrator', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor'].includes(target.role) && req.user.role !== 'super_administrator')) {
+      throw new AppError('Authority roles cannot be changed through this account.', 403, 'ADMIN_ROLE_PROTECTED');
+    }
+    const previousRole = target.role;
+    if (req.body.role !== 'user' && (!target.emailVerifiedAt || target.status !== 'active' || target.deletedAt)) {
+      throw new AppError('Authority appointments require an active account with a verified email address.', 409, 'AUTHORITY_ACCOUNT_NOT_VERIFIED');
+    }
+    if (req.body.endsAt && req.body.startsAt && req.body.endsAt < req.body.startsAt) throw new AppError('Appointment end date must be on or after its start date.', 422, 'INVALID_APPOINTMENT_DATES');
+    if (previousRole !== req.body.role && previousRole !== 'user' && !req.body.reason?.trim()) {
+      throw new AppError('Add a reason when replacing or revoking an authority assignment.', 422, 'ROLE_REVOCATION_REASON_REQUIRED');
+    }
+    await ensureAnotherActiveSuperAdministrator(target, 'role', req.body.role, transaction);
+    if (previousRole !== req.body.role && previousRole !== 'user') {
+      await AuthorityRoleAssignment.update({ status: 'revoked', revokedAt: new Date(), revocationReason: req.body.reason.trim() }, {
+        where: { userId: target.id, role: previousRole, status: 'active' }, transaction,
+      });
+    }
+    let assignment = null;
+    if (req.body.role !== 'user' && req.body.role !== previousRole) {
+      assignment = await AuthorityRoleAssignment.create({
+        userId: target.id,
+        role: req.body.role,
+        status: 'active',
+        assignmentReference: req.body.appointmentReference,
+        authorityIssuer: req.body.authorityIssuer,
+        startsAt: req.body.startsAt || new Date().toISOString().slice(0, 10),
+        endsAt: req.body.endsAt || null,
+        assignedBy: req.user.id,
+      }, { transaction });
+    } else if (req.body.role === previousRole && req.body.role !== 'user') {
+      const activeAssignment = await AuthorityRoleAssignment.findOne({ where: { userId: target.id, role: target.role, status: 'active' }, transaction });
+      if (!activeAssignment) {
+        assignment = await AuthorityRoleAssignment.create({
+          userId: target.id, role: req.body.role, status: 'active',
+          assignmentReference: req.body.appointmentReference,
+          authorityIssuer: req.body.authorityIssuer,
+          startsAt: req.body.startsAt || new Date().toISOString().slice(0, 10),
+          endsAt: req.body.endsAt || null, assignedBy: req.user.id,
+        }, { transaction });
+      } else throw new AppError('This user already has an active assignment for that role. Revoke it first before replacing it.', 409, 'AUTHORITY_ASSIGNMENT_EXISTS');
+    }
+    target.role = req.body.role;
+    await target.save({ transaction });
+    await recordAuditRequired(req, {
+      action: req.body.role === 'user' ? 'authority.role.revoke' : 'authority.role.assign',
+      entityType: 'user',
+      entityId: target.id,
+      metadata: { from: previousRole, to: target.role, assignmentId: assignment?.id || null, assignmentReference: req.body.appointmentReference || null, authorityIssuer: req.body.authorityIssuer || null, startsAt: assignment?.startsAt || null, endsAt: assignment?.endsAt || null, reason: req.body.reason || null },
+    }, transaction);
+    return { target, previousRole, assignment };
   });
-  if (previousRole !== target.role) {
-    await notify(target.id, { type: 'account', title: 'Account role updated', body: `Your account role is now ${target.role}.` });
+  if (result.previousRole !== result.target.role) {
+    await RefreshToken.update({ revokedAt: new Date() }, { where: { userId: result.target.id, revokedAt: null } });
+    await notify(result.target.id, { type: 'account', title: 'Account role updated', body: result.target.role === 'user' ? 'Your authority access has ended. Sign in again to refresh your account access.' : `Your account role is now ${result.target.role}.` });
   }
-  return sendSuccess(res, { data: { id: target.id, role: target.role }, message: 'User role updated' });
+  return sendSuccess(res, { data: { id: result.target.id, role: result.target.role, assignmentId: result.assignment?.id || null }, message: result.target.role === 'user' ? 'Authority role revoked.' : 'Authority role assigned with an auditable appointment record.' });
 }));
 
 export default router;

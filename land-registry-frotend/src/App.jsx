@@ -31,7 +31,7 @@ function accountModeLabel(user) {
   if (user?.role !== 'user') {
     return ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
   }
-  return ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor' }[user?.accountType] || 'Property account');
+  return ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor', broker: 'Property broker' }[user?.accountType] || 'Property account');
 }
 
 export default function App() {
@@ -441,7 +441,7 @@ export default function App() {
               <>
                 {[
                   { tab: 'dashboard', label: 'Workspace', icon: LayoutDashboard },
-                  { tab: 'search', label: user.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(user.accountType) ? 'Land search' : 'Registry search', icon: Search },
+                  { tab: 'search', label: user.role === 'user' && ['buyer', 'buyer_seller', 'investor', 'broker'].includes(user.accountType) ? 'Land search' : 'Registry search', icon: Search },
                   { tab: 'gis', label: 'GIS map', icon: MapPinned },
                   { tab: 'services', label: 'Services', icon: Landmark },
                   { tab: 'about', label: 'About Us', icon: Info },

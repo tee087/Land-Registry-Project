@@ -175,6 +175,19 @@ async function uploadDocumentFile(resource, id, file, category = 'supporting') {
   return request(`${root}/complete`, { method: 'POST', body: { ...metadata, storageKey: ticket.storageKey }, auth: true });
 }
 
+async function uploadEvidenceFile(evidenceId, file) {
+  const metadata = {
+    originalName: file.name,
+    mimeType: fileMimeType(file),
+    sizeBytes: file.size,
+    sha256: await sha256Base64(file),
+  };
+  const { data: ticket } = await request(`/evidence/${evidenceId}/upload-url`, { method: 'POST', body: metadata, auth: true });
+  const uploaded = await fetch(ticket.uploadUrl, { method: 'PUT', headers: ticket.headers, body: file });
+  if (!uploaded.ok) throw new ApiError('The evidence file could not be stored. Check object storage CORS and retry.', { status: uploaded.status, code: 'EVIDENCE_STORAGE_FAILED' });
+  return request(`/evidence/${evidenceId}/complete`, { method: 'POST', body: { ...metadata, storageKey: ticket.storageKey }, auth: true });
+}
+
 async function tryRefresh() {
   if (!tokenStore.refresh) return false;
   if (!refreshing) {
@@ -278,6 +291,15 @@ export const api = {
   listUsers: (query) => request('/users', { query, auth: true }),
   updateUserStatus: (id, status) => request(`/users/${id}/status`, { method: 'PATCH', body: { status }, auth: true }),
   updateUserRole: (id, input) => request(`/users/${id}/role`, { method: 'PATCH', body: typeof input === 'string' ? { role: input } : input, auth: true }),
+  boardConfiguration: () => request('/board/config', { auth: true }),
+  landJurisdictions: () => request('/board/jurisdictions', { auth: true }),
+  listLandControlBoards: () => request('/board/boards', { auth: true }),
+  createCounty: (input) => request('/board/config/counties', { method: 'POST', body: input, auth: true }),
+  createSubCounty: (input) => request('/board/config/sub-counties', { method: 'POST', body: input, auth: true }),
+  createLandControlArea: (input) => request('/board/config/land-control-areas', { method: 'POST', body: input, auth: true }),
+  createLandControlBoard: (input) => request('/board/config/boards', { method: 'POST', body: input, auth: true }),
+  appointBoardMember: (input) => request('/board/appointments', { method: 'POST', body: input, auth: true }),
+  revokeBoardAppointment: (id, reason) => request(`/board/appointments/${id}/revoke`, { method: 'POST', body: { reason }, auth: true }),
   listAccountDeletionRequests: () => request('/users/account-deletion-requests', { auth: true }),
   reviewAccountDeletionRequest: (id, input) => request(`/users/account-deletion-requests/${id}/review`, { method: 'POST', body: input, auth: true }),
 
@@ -289,6 +311,9 @@ export const api = {
   createParcel: (input) => request('/parcels', { method: 'POST', body: input, auth: true }),
   updateParcel: (id, input) => request(`/parcels/${id}`, { method: 'PATCH', body: input, auth: true }),
   parcelOwnerships: (id) => request(`/parcels/${id}/ownerships`, { auth: true }),
+  parcelInterests: (id) => request(`/parcels/${id}/interests`, { auth: true }),
+  createParcelInterest: (id, input) => request(`/parcels/${id}/interests`, { method: 'POST', body: input, auth: true }),
+  updateParcelInterest: (parcelId, interestId, input) => request(`/parcels/${parcelId}/interests/${interestId}`, { method: 'PATCH', body: input, auth: true }),
   parcelDocuments: (id) => request(`/parcels/${id}/documents`, { auth: true }),
   listSurveyRequests: () => request('/surveys', { auth: true }),
   createSurveyRequest: (input) => request('/surveys', { method: 'POST', body: input, auth: true }),
@@ -315,7 +340,36 @@ export const api = {
   getTransfer: (id) => request(`/transfers/${id}`, { auth: true }),
   updateTransfer: (id, input) => request(`/transfers/${id}`, { method: 'PATCH', body: input, auth: true }),
   reviewTransfer: (id, input) => request(`/transfers/${id}/review`, { method: 'POST', body: input, auth: true }),
+  myBoardAppointments: () => request('/board/appointments/me', { auth: true }),
+  boardApplications: (query) => request('/board/applications', { query, auth: true }),
+  referTransferToBoard: (id, input) => request(`/board/transfers/${id}/applications`, { method: 'POST', body: input, auth: true }),
+  reviewBoardApplication: (id, input) => request(`/board/applications/${id}/review`, { method: 'POST', body: input, auth: true }),
+  respondBoardApplication: (id, response) => request(`/board/applications/${id}/respond`, { method: 'POST', body: { response }, auth: true }),
+  scheduleBoardMeeting: (id, input) => request(`/board/applications/${id}/meetings`, { method: 'POST', body: input, auth: true }),
+  markBoardMeetingHeld: (id) => request(`/board/meetings/${id}/mark-held`, { method: 'POST', auth: true }),
+  castBoardVote: (id, input) => request(`/board/applications/${id}/votes`, { method: 'POST', body: input, auth: true }),
+  signBoardDecision: (id, reason) => request(`/board/applications/${id}/decision`, { method: 'POST', body: { reason }, auth: true }),
   listTransferDocuments: (id) => request(`/transfers/${id}/documents`, { auth: true }),
+
+  // Marketplace, offers, sale cases and portfolio accounting
+  marketplaceListings: (query) => request('/marketplace/listings', { query }),
+  marketplaceListing: (id) => request(`/marketplace/listings/${id}`),
+  createMarketplaceListing: (input) => request('/marketplace/listings', { method: 'POST', body: input, auth: true }),
+  myMarketplaceListings: () => request('/marketplace/mine/listings', { auth: true }),
+  marketplaceListingReviewQueue: () => request('/marketplace/review/listings', { auth: true }),
+  reviewMarketplaceListing: (id, input) => request(`/marketplace/listings/${id}/review`, { method: 'POST', body: input, auth: true }),
+  withdrawMarketplaceListing: (id) => request(`/marketplace/listings/${id}/withdraw`, { method: 'POST', auth: true }),
+  createMarketplaceOffer: (id, input) => request(`/marketplace/listings/${id}/offers`, { method: 'POST', body: input, auth: true }),
+  marketplaceOfferInbox: () => request('/marketplace/offers/inbox', { auth: true }),
+  respondMarketplaceOffer: (id, input) => request(`/marketplace/offers/${id}/respond`, { method: 'POST', body: input, auth: true }),
+  marketplaceSales: () => request('/marketplace/sales', { auth: true }),
+  marketplaceSaleAction: (id, input) => request(`/marketplace/sales/${id}/action`, { method: 'POST', body: input, auth: true }),
+  marketplaceAnalytics: (query) => request('/marketplace/analytics/market', { query }),
+  listValuations: (query) => request('/marketplace/valuations', { query, auth: true }),
+  createValuation: (input) => request('/marketplace/valuations', { method: 'POST', body: input, auth: true }),
+  reviewValuation: (id, input) => request(`/marketplace/valuations/${id}/review`, { method: 'POST', body: input, auth: true }),
+  landWallet: () => request('/marketplace/wallet', { auth: true }),
+  downloadLandWalletReport: () => request('/marketplace/wallet/report.csv', { auth: true, responseType: 'blob' }),
 
   // Documents
   uploadDocument: (parcelId, file, category) => uploadDocumentFile('parcel', parcelId, file, category),
@@ -325,6 +379,11 @@ export const api = {
   listRegistrationDocuments: (registrationId) =>
     request(`/registrations/${registrationId}/documents`, { auth: true }),
   getDocument: (id) => request(`/documents/${id}`, { auth: true }),
+  parcelReport: (id) => request(`/reports/parcels/${id}`, { auth: true }),
+  marketplaceSaleReport: (id) => request(`/reports/marketplace-sales/${id}`, { auth: true }),
+  registrationReport: (id) => request(`/reports/registrations/${id}`, { auth: true }),
+  surveyReport: (id) => request(`/reports/surveys/${id}`, { auth: true }),
+  boardApplicationReport: (id) => request(`/reports/board-applications/${id}`, { auth: true }),
   verifyDocument: (id) => request(`/documents/${id}/verify`, { method: 'POST', auth: true }),
   downloadDocument: async (id, filename) => {
     try {
@@ -342,6 +401,20 @@ export const api = {
   listEvidence: () => request('/evidence', { auth: true }),
   getEvidence: (id) => request(`/evidence/${id}`, { auth: true }),
   createEvidence: (input) => request('/evidence', { method: 'POST', body: input, auth: true }),
+  uploadEvidenceFile,
+  verifyEvidenceIntegrity: (id) => request(`/evidence/${id}/verify-integrity`, { method: 'POST', auth: true }),
+  forensicCaseReport: (caseId) => request(`/evidence/cases/${encodeURIComponent(caseId)}/report`, { auth: true }),
+  downloadEvidenceFile: async (id, filename) => {
+    try {
+      const { data } = await request(`/evidence/${id}/download-url`, { auth: true });
+      const response = await fetch(data.downloadUrl);
+      if (!response.ok) throw new ApiError('Unable to download the evidence file.', { status: response.status, code: 'EVIDENCE_DOWNLOAD_FAILED' });
+      return { blob: await response.blob(), filename: filename || data.filename };
+    } catch (error) {
+      if (error.code !== 'DIRECT_DOWNLOAD_UNAVAILABLE') throw error;
+      return request(`/evidence/${id}/download`, { auth: true, responseType: 'blob' });
+    }
+  },
   addEvidenceCustody: (id, input) =>
     request(`/evidence/${id}/custody`, { method: 'POST', body: input, auth: true }),
 
@@ -353,6 +426,7 @@ export const api = {
 
   // Audit
   listAuditLogs: (query) => request('/audit-logs', { query, auth: true }),
+  downloadAuditReport: (query) => request('/audit-logs/report.csv', { query, auth: true, responseType: 'blob' }),
 
   // Notifications
   notifications: (query) => request('/notifications', { query, auth: true }),

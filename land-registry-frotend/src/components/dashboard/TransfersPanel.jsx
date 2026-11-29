@@ -27,7 +27,7 @@ export default function TransfersPanel({ user }) {
 
   const canCreateAsRegistry = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
   const canCreate = canCreateAsRegistry
-    || (user?.role === 'user' && ['seller', 'buyer_seller', 'investor'].includes(user?.accountType));
+    || (user?.role === 'user' && ['seller', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType));
   const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
 
   const transfersResource = useResource(

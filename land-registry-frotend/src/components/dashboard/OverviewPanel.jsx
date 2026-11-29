@@ -21,6 +21,7 @@ const ACCOUNT_COPY = {
   seller: 'Manage your land records, prepare required sale documents, and track transfer requests. Ownership changes only after the authorized registry review.',
   buyer_seller: 'Manage your land records and review incoming or outgoing transfer requests from one workspace.',
   investor: 'Review land opportunities, manage property you own, and track purchase or transfer activity from one workspace.',
+  broker: 'Review verified opportunities, negotiate purchases, and resell property after ownership is recorded through the registry process.',
 };
 
 function StatCard({ icon: Icon, label, value, tone = '#38bdf8' }) {
@@ -65,8 +66,8 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
   const frozen = parcels.filter((row) => ['frozen', 'disputed', 'archived'].includes(row.status));
   const owned = parcels.filter((row) => row.status === 'active');
   const isStaff = ['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'auditor', 'investigator'].includes(user?.role);
-  const isBuyer = user?.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(user?.accountType);
-  const isSeller = user?.role === 'user' && ['seller', 'buyer_seller', 'investor'].includes(user?.accountType);
+  const isBuyer = user?.role === 'user' && ['buyer', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
+  const isSeller = user?.role === 'user' && ['seller', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
   const relevantPendingTransfers = pendingTransfers.filter((row) => (isBuyer && String(row.toOwnerId) === String(user?.id)) || (isSeller && String(row.fromOwnerId) === String(user?.id)) || isStaff);
   const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
   const workspaceLabel = isBuyer && isSeller ? 'BUYER + SELLER SERVICES' : isBuyer ? 'BUYER SERVICES' : isSeller ? 'SELLER SERVICES' : isStaff ? 'REGISTRY OPERATIONS' : 'PROPERTY WORKSPACE';

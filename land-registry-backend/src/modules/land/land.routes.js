@@ -6,7 +6,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, ROLE_PERMISSIONS } from '../../middleware/authorize.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { User, LandParcel, Ownership, Registration, Transfer, Document, SurveyRequest } from '../../models/index.js';
+import { User, LandParcel, Ownership, Registration, Transfer, Document, SurveyRequest, County, SubCounty, LandControlArea, ParcelInterest, MarketplaceSaleCase, MarketplaceSaleCaseEvent, MarketplaceListing } from '../../models/index.js';
 import { recordAuditRequired, notify } from '../../services/audit.service.js';
 import { enqueueBlockchainEvent, computeRegistryRecordReference, EVENT_TYPE } from '../../services/blockchain.service.js';
 import { isValidCadastralGeometry } from '../../utils/cadastral-geometry.js';
@@ -31,6 +31,32 @@ const validCoordinatePair = (latitude, longitude) => {
   const lon = Number(longitude);
   return Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180;
 };
+const AREA_TO_HECTARES = { hectares: 1, acres: 0.40468564224, square_metres: 0.0001 };
+const toHectares = (value, unit) => Number((Number(value) * AREA_TO_HECTARES[unit]).toFixed(4));
+
+async function resolveJurisdiction(input, transaction, current = null) {
+  const countyId = input.countyId === undefined ? current?.countyId : input.countyId;
+  const subCountyId = input.subCountyId === undefined ? current?.subCountyId : input.subCountyId;
+  const landControlAreaId = input.landControlAreaId === undefined ? current?.landControlAreaId : input.landControlAreaId;
+  const countyRecord = countyId ? await County.findByPk(countyId, { transaction }) : null;
+  const subCountyRecord = subCountyId ? await SubCounty.findByPk(subCountyId, { transaction }) : null;
+  const areaRecord = landControlAreaId ? await LandControlArea.findByPk(landControlAreaId, { transaction }) : null;
+  if (countyId && (!countyRecord || countyRecord.status !== 'active')) throw new AppError('Select an active configured county.', 422, 'INVALID_COUNTY');
+  if (subCountyId && (!subCountyRecord || subCountyRecord.status !== 'active' || !countyRecord || String(subCountyRecord.countyId) !== String(countyRecord.id))) {
+    throw new AppError('The sub-county must belong to the selected county.', 422, 'INVALID_SUB_COUNTY');
+  }
+  if (landControlAreaId && (!areaRecord || areaRecord.status !== 'active' || !subCountyRecord || String(areaRecord.subCountyId) !== String(subCountyRecord.id))) {
+    throw new AppError('The Land Control Area must belong to the selected sub-county.', 422, 'INVALID_LAND_CONTROL_AREA');
+  }
+  return {
+    countyId: countyRecord?.id ?? null,
+    subCountyId: subCountyRecord?.id ?? null,
+    landControlAreaId: areaRecord?.id ?? null,
+    county: countyRecord?.name ?? (input.countyId !== undefined ? input.county || null : input.county ?? current?.county),
+    subCounty: subCountyRecord?.name ?? ((input.subCountyId !== undefined ? input.subCounty : input.subCounty ?? current?.subCounty) || null),
+    landControlArea: areaRecord?.name ?? ((input.landControlAreaId !== undefined ? input.landControlArea : input.landControlArea ?? current?.landControlArea) || null),
+  };
+}
 
 const REGISTRATION_STAGES = ['document_review', 'ownership_verification', 'parcel_verification', 'interests_review', 'decision'];
 const registrationReviewSchema = z.object({
@@ -40,6 +66,31 @@ const registrationReviewSchema = z.object({
   informationRequest: z.string().trim().min(5).max(3000).optional(),
 }).strict();
 const registrationResponseSchema = z.object({ response: z.string().trim().min(10).max(3000) }).strict();
+const newParcelSubmissionSchema = z.object({
+  parcelNumber: z.string().trim().min(1).max(80),
+  county: z.string().trim().min(2).max(80),
+  countyId: z.coerce.number().int().positive().optional(),
+  subCounty: z.string().trim().max(80).optional().default(''),
+  subCountyId: z.coerce.number().int().positive().optional(),
+  locality: z.string().trim().max(120).optional().default(''),
+  landControlArea: z.string().trim().max(120).optional().default(''),
+  landControlAreaId: z.coerce.number().int().positive().optional(),
+  block: z.string().trim().max(80).optional().default(''),
+  location: z.string().trim().max(160).optional().default(''),
+  sizeValue: z.coerce.number().positive().max(100000000).optional(),
+  sizeUnit: z.enum(['hectares', 'acres', 'square_metres']).default('hectares'),
+  tenure: z.string().trim().max(80).optional().default(''),
+  landUse: z.string().trim().max(120).optional().default(''),
+  classification: z.string().trim().max(120).optional().default(''),
+  cadastralReference: z.string().trim().max(160).optional().default(''),
+}).strict();
+const registrationSubmissionSchema = z.object({
+  parcelId: z.coerce.number().int().positive().optional(),
+  parcel: newParcelSubmissionSchema.optional(),
+  ownershipDeclaration: z.literal(true),
+}).strict().refine((input) => Boolean(input.parcelId) !== Boolean(input.parcel), {
+  message: 'Provide either an existing parcel ID or new parcel details.',
+});
 
 function parseRequestBody(schema, value) {
   const result = schema.safeParse(value);
@@ -96,8 +147,11 @@ router.get(
     if (q.length > 80) throw new AppError('Parcel number is too long', 422, 'VALIDATION_ERROR');
     const match = await LandParcel.findOne({ where: { parcelNumber: q }, attributes: ['id'] });
     if (!match) return sendSuccess(res, { data: null, message: 'Parcel not found' });
-    const buyerCapable = req.user.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(req.user.accountType);
-    if (buyerCapable && !(await isOwner(req.user.id, match.id))) {
+    const hasRegistryAccess = hasPermission(req.user, 'land:read');
+    const isCurrentOwner = await isOwner(req.user.id, match.id);
+    const hasAssignedSurvey = req.user.role === 'surveyor'
+      && await SurveyRequest.count({ where: { parcelId: match.id, assignedSurveyorId: req.user.id } }) > 0;
+    if (!hasRegistryAccess && !isCurrentOwner && !hasAssignedSurvey) {
       const summary = await LandParcel.findByPk(match.id, {
         attributes: ['id', 'parcelNumber', 'county', 'location', 'areaHectares', 'block', 'latitude', 'longitude', 'status', 'createdAt', 'updatedAt'],
       });
@@ -189,6 +243,24 @@ router.get('/parcels/geospatial', asyncHandler(async (req, res) => {
     clauses.push({ id: { [Op.in]: parcelIds } });
   }
 
+  if (!hasPermission(req.user, 'land:read')) {
+    const [owned, publicListings] = await Promise.all([
+      Ownership.findAll({ where: { ownerId: req.user.id, isCurrent: true }, attributes: ['parcelId'] }),
+      MarketplaceListing.findAll({
+        where: { status: 'published' },
+        attributes: ['parcelId'],
+        include: [{ model: LandParcel, as: 'parcel', where: { status: 'active', verificationStatus: 'verified' }, required: true, attributes: [] }],
+        limit: 5000,
+      }),
+    ]);
+    const assigned = req.user.role === 'surveyor'
+      ? await SurveyRequest.findAll({ where: { assignedSurveyorId: req.user.id }, attributes: ['parcelId'] })
+      : [];
+    const visibleIds = [...new Set([...owned, ...publicListings, ...assigned].map((row) => String(row.parcelId)))];
+    if (!visibleIds.length) return sendSuccess(res, { data: [], meta: { page, limit, total: 0, totalPages: 0 }, message: 'Geospatial parcel records' });
+    clauses.push({ id: { [Op.in]: visibleIds } });
+  }
+
   const { count, rows } = await LandParcel.findAndCountAll({
     where: { [Op.and]: clauses },
     attributes: [
@@ -278,28 +350,93 @@ router.get(
   })
 );
 
+router.get('/parcels/:id/interests', asyncHandler(async (req, res) => {
+  const parcelId = parseId(req.params.id, 'parcel id');
+  await assertCanReadParcel(req.user, parcelId);
+  const rows = await ParcelInterest.findAll({
+    where: { parcelId },
+    include: [{ model: Document, as: 'document', attributes: ['id', 'originalName', 'mimeType', 'sha256', 'isCurrent'] }],
+    order: [['createdAt', 'DESC']],
+  });
+  return sendSuccess(res, { data: rows, message: 'Parcel charges and interests' });
+}));
+
+router.post('/parcels/:id/interests', authorize('land:update'), asyncHandler(async (req, res) => {
+  const schema = z.object({
+    interestType: z.enum(['encumbrance', 'charge', 'caution', 'restriction']),
+    description: z.string().trim().min(5).max(3000),
+    reference: z.string().trim().max(120).nullable().optional(),
+    holder: z.string().trim().max(180).nullable().optional(),
+    amount: z.coerce.number().positive().max(99999999999999).nullable().optional(),
+    currency: z.string().trim().length(3).transform((value) => value.toUpperCase()).nullable().optional(),
+    effectiveAt: z.string().date().nullable().optional(),
+    expiresAt: z.string().date().nullable().optional(),
+    documentId: z.coerce.number().int().positive().nullable().optional(),
+  }).strict();
+  const input = schema.parse(req.body);
+  const parcelId = parseId(req.params.id, 'parcel id');
+  const created = await ParcelInterest.sequelize.transaction(async (transaction) => {
+    const parcel = await LandParcel.findByPk(parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!parcel) throw new AppError('Parcel not found.', 404, 'PARCEL_NOT_FOUND');
+    if (input.expiresAt && input.effectiveAt && input.expiresAt < input.effectiveAt) throw new AppError('Expiry date must be on or after the effective date.', 422, 'INVALID_INTEREST_DATES');
+    if (input.documentId) {
+      const document = await Document.findOne({ where: { id: input.documentId, parcelId }, transaction });
+      if (!document) throw new AppError('Choose a supporting document attached to this parcel.', 422, 'INTEREST_DOCUMENT_MISMATCH');
+    }
+    const row = await ParcelInterest.create({ ...input, parcelId, recordedBy: req.user.id, reference: input.reference || null, holder: input.holder || null, currency: input.currency || null }, { transaction });
+    await recordAuditRequired(req, { action: 'parcel.interest.create', entityType: 'parcel_interest', entityId: row.id, metadata: { parcelId, interestType: row.interestType, reference: row.reference } }, transaction);
+    return row;
+  });
+  return sendSuccess(res, { data: created, statusCode: 201, message: 'Parcel interest recorded.' });
+}));
+
+router.patch('/parcels/:parcelId/interests/:interestId', authorize('land:update'), asyncHandler(async (req, res) => {
+  const input = z.object({ status: z.enum(['active', 'discharged', 'expired', 'withdrawn']), reason: z.string().trim().min(5).max(1000) }).strict().parse(req.body);
+  const updated = await ParcelInterest.sequelize.transaction(async (transaction) => {
+    const row = await ParcelInterest.findOne({ where: { id: parseId(req.params.interestId, 'interest id'), parcelId: parseId(req.params.parcelId, 'parcel id') }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!row) throw new AppError('Parcel interest not found.', 404, 'PARCEL_INTEREST_NOT_FOUND');
+    if (row.status !== 'active') throw new AppError('Only an active parcel interest can be updated.', 409, 'PARCEL_INTEREST_CLOSED');
+    const previousStatus = row.status;
+    row.status = input.status;
+    await row.save({ transaction });
+    await recordAuditRequired(req, { action: 'parcel.interest.status', entityType: 'parcel_interest', entityId: row.id, metadata: { parcelId: row.parcelId, from: previousStatus, to: row.status, reason: input.reason } }, transaction);
+    return row;
+  });
+  return sendSuccess(res, { data: updated, message: `Parcel interest marked ${updated.status}.` });
+}));
+
 router.post(
   '/parcels',
   authorize('land:create'),
   asyncHandler(async (req, res) => {
-    const { parcelNumber, county, subCounty, locality, landControlArea, block, location, areaHectares, latitude, longitude, locationSource = 'approximate' } = req.body || {};
-    if (!parcelNumber || !county) throw new AppError('parcelNumber and county are required', 422, 'VALIDATION_ERROR');
+    const { parcelNumber, county, locality, block, location, areaHectares, sizeValue, sizeUnit = 'hectares', latitude, longitude, locationSource = 'approximate' } = req.body || {};
+    if (!parcelNumber || (!county && !req.body?.countyId)) throw new AppError('parcelNumber and county are required', 422, 'VALIDATION_ERROR');
     if (!['approximate', 'user_submitted'].includes(locationSource)) throw new AppError('New parcel map points must be labelled approximate or user submitted until supported by a cited official cadastral source.', 422, 'INVALID_LOCATION_SOURCE');
     if ((latitude != null || longitude != null) && !validCoordinatePair(latitude, longitude)) throw new AppError('Enter both latitude and longitude using valid decimal coordinates.', 422, 'INVALID_COORDINATES');
+    if (!Object.hasOwn(AREA_TO_HECTARES, sizeUnit)) throw new AppError('Select hectares, acres, or square metres for the parcel size.', 422, 'INVALID_SIZE_UNIT');
+    const providedSize = sizeValue ?? areaHectares;
+    if (providedSize != null && (!Number.isFinite(Number(providedSize)) || Number(providedSize) <= 0)) throw new AppError('Parcel size must be a positive number.', 422, 'INVALID_PARCEL_SIZE');
     const normalized = String(parcelNumber).trim().toUpperCase();
     const parcel = await LandParcel.sequelize.transaction(async (transaction) => {
       if (await LandParcel.findOne({ where: { parcelNumber: normalized }, transaction, lock: transaction.LOCK.UPDATE })) {
         throw new AppError('A parcel with this number already exists', 409, 'PARCEL_EXISTS');
       }
+      const jurisdiction = await resolveJurisdiction(req.body || {}, transaction);
+      if (!jurisdiction.county) throw new AppError('County is required.', 422, 'VALIDATION_ERROR');
+      const hectares = providedSize == null ? null : toHectares(providedSize, sizeValue == null ? 'hectares' : sizeUnit);
       const created = await LandParcel.create({
         parcelNumber: normalized,
-        county: String(county).trim(),
-        subCounty: subCounty ? String(subCounty).trim() : null,
+        ...jurisdiction,
         locality: locality ? String(locality).trim() : null,
-        landControlArea: landControlArea ? String(landControlArea).trim() : null,
         block: block ? String(block).trim() : null,
         location: location ? String(location).trim() : null,
-        areaHectares: areaHectares ?? null,
+        areaHectares: hectares,
+        sizeValue: providedSize == null ? null : Number(providedSize),
+        sizeUnit: sizeValue == null ? 'hectares' : sizeUnit,
+        tenure: req.body?.tenure ? String(req.body.tenure).trim() : null,
+        landUse: req.body?.landUse ? String(req.body.landUse).trim() : null,
+        classification: req.body?.classification ? String(req.body.classification).trim() : null,
+        cadastralReference: req.body?.cadastralReference ? String(req.body.cadastralReference).trim() : null,
         latitude: latitude ?? null,
         longitude: longitude ?? null,
         locationSource,
@@ -318,7 +455,7 @@ router.patch(
   asyncHandler(async (req, res) => {
     const parcelId = parseId(req.params.id);
     const scalarFields = [
-      'county', 'subCounty', 'locality', 'landControlArea', 'block', 'location', 'areaHectares',
+      'county', 'countyId', 'subCounty', 'subCountyId', 'locality', 'landControlArea', 'landControlAreaId', 'block', 'location', 'areaHectares', 'sizeValue', 'sizeUnit',
       'latitude', 'longitude', 'locationSource', 'officialCadastralSource', 'officialCadastralDocumentId',
       'tenure', 'landUse', 'classification', 'cadastralReference',
     ];
@@ -352,15 +489,21 @@ router.patch(
         req.body[field] = null;
         continue;
       }
-      if (['areaHectares', 'latitude', 'longitude'].includes(field)) {
+      if (['countyId', 'subCountyId', 'landControlAreaId'].includes(field)) {
+        const id = Number(req.body[field]);
+        if (!Number.isSafeInteger(id) || id <= 0) throw new AppError(`Invalid ${field} value`, 422, 'VALIDATION_ERROR');
+        req.body[field] = id;
+      } else if (field === 'sizeUnit' && !Object.hasOwn(AREA_TO_HECTARES, req.body[field])) {
+        throw new AppError('Select hectares, acres, or square metres for the parcel size.', 422, 'INVALID_SIZE_UNIT');
+      } else if (['areaHectares', 'sizeValue', 'latitude', 'longitude'].includes(field)) {
         const number = Number(req.body[field]);
-        if (!Number.isFinite(number) || (field === 'areaHectares' && number <= 0)
+        if (!Number.isFinite(number) || (['areaHectares', 'sizeValue'].includes(field) && number <= 0)
           || (field === 'latitude' && (number < -90 || number > 90))
           || (field === 'longitude' && (number < -180 || number > 180))) {
           throw new AppError(`Invalid ${field} value`, 422, 'VALIDATION_ERROR');
         }
         req.body[field] = number;
-      } else if (typeof req.body[field] !== 'string' || req.body[field].trim().length > ({ county: 80, subCounty: 80, locality: 120, landControlArea: 120, block: 80, location: 160, officialCadastralSource: 255, tenure: 80, landUse: 120, classification: 120, cadastralReference: 160 }[field] || 160)) {
+      } else if (field !== 'sizeUnit' && (typeof req.body[field] !== 'string' || req.body[field].trim().length > ({ county: 80, subCounty: 80, locality: 120, landControlArea: 120, block: 80, location: 160, officialCadastralSource: 255, tenure: 80, landUse: 120, classification: 120, cadastralReference: 160 }[field] || 160))) {
         throw new AppError(`Invalid ${field} value`, 422, 'VALIDATION_ERROR');
       } else {
         req.body[field] = req.body[field].trim();
@@ -391,6 +534,19 @@ router.patch(
     const parcel = await LandParcel.sequelize.transaction(async (transaction) => {
       const record = await LandParcel.findByPk(parcelId, { transaction, lock: transaction.LOCK.UPDATE });
       if (!record) throw new AppError('Parcel not found', 404, 'PARCEL_NOT_FOUND');
+      if (['countyId', 'subCountyId', 'landControlAreaId'].some((field) => req.body[field] !== undefined)) {
+        const jurisdiction = await resolveJurisdiction(req.body, transaction, record);
+        Object.assign(req.body, jurisdiction);
+      }
+      if (req.body.sizeValue !== undefined || req.body.sizeUnit !== undefined || req.body.areaHectares !== undefined) {
+        const areaOnly = req.body.areaHectares !== undefined && req.body.sizeValue === undefined;
+        const finalUnit = req.body.sizeUnit ?? (areaOnly ? 'hectares' : record.sizeUnit ?? 'hectares');
+        const finalSize = req.body.sizeValue ?? (areaOnly ? req.body.areaHectares : record.sizeValue);
+        if (finalSize !== null && finalSize !== undefined && (!Number.isFinite(Number(finalSize)) || Number(finalSize) <= 0)) throw new AppError('Parcel size must be a positive number.', 422, 'INVALID_PARCEL_SIZE');
+        req.body.sizeUnit = finalUnit;
+        req.body.sizeValue = finalSize ?? null;
+        req.body.areaHectares = finalSize == null ? null : toHectares(finalSize, finalUnit);
+      }
       const finalGeometry = req.body.officialCadastralGeometry === undefined ? record.officialCadastralGeometry : req.body.officialCadastralGeometry;
       const finalLocationSource = req.body.locationSource === undefined ? record.locationSource : req.body.locationSource;
       const finalSource = req.body.officialCadastralSource === undefined ? record.officialCadastralSource : req.body.officialCadastralSource;
@@ -475,18 +631,78 @@ router.post(
   '/registrations',
   authorize('registration:create'),
   asyncHandler(async (req, res) => {
-    const parcelId = parseId(req.body?.parcelId, 'parcelId');
-    const registration = await Registration.sequelize.transaction(async (transaction) => {
-      const parcel = await LandParcel.findByPk(parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+    const input = parseRequestBody(registrationSubmissionSchema, req.body || {});
+    const result = await Registration.sequelize.transaction(async (transaction) => {
+      let parcel;
+      if (input.parcel) {
+        const submission = input.parcel;
+        const normalizedParcelNumber = submission.parcelNumber.trim().toUpperCase();
+        if (await LandParcel.findOne({ where: { parcelNumber: normalizedParcelNumber }, transaction, lock: transaction.LOCK.UPDATE })) {
+          throw new AppError('This parcel number is already recorded. Search for it and submit a claim against the existing registry record.', 409, 'PARCEL_EXISTS');
+        }
+        const jurisdiction = await resolveJurisdiction(submission, transaction);
+        const areaHectares = submission.sizeValue == null ? null : toHectares(submission.sizeValue, submission.sizeUnit);
+        parcel = await LandParcel.create({
+          parcelNumber: normalizedParcelNumber,
+          ...jurisdiction,
+          locality: submission.locality || null,
+          block: submission.block || null,
+          location: submission.location || null,
+          sizeValue: submission.sizeValue ?? null,
+          sizeUnit: submission.sizeValue == null ? 'hectares' : submission.sizeUnit,
+          areaHectares,
+          tenure: submission.tenure || null,
+          landUse: submission.landUse || null,
+          classification: submission.classification || null,
+          cadastralReference: submission.cadastralReference || null,
+          locationSource: 'user_submitted',
+          verificationStatus: 'submitted',
+          marketplaceStatus: 'not_listed',
+          status: 'active',
+          registeredBy: req.user.id,
+        }, { transaction });
+      } else {
+        parcel = await LandParcel.findByPk(input.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+      }
       if (!parcel) throw new AppError('Parcel not found', 404, 'PARCEL_NOT_FOUND');
       if (parcel.status === 'frozen' || parcel.status === 'archived') throw new AppError('Parcel is not open for registration', 409, 'PARCEL_NOT_OPEN');
-      const existing = await Registration.findOne({ where: { parcelId, applicantId: req.user.id, status: { [Op.in]: ['submitted', 'under_review', 'information_requested'] } }, transaction, lock: transaction.LOCK.UPDATE });
+      const currentOwnership = await Ownership.findOne({
+        where: { parcelId: parcel.id, isCurrent: true },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (currentOwnership && String(currentOwnership.ownerId) !== String(req.user.id)) {
+        throw new AppError('This parcel already has a different registered proprietor. Use the documented transfer or dispute process instead of filing a new registration claim.', 409, 'PARCEL_ALREADY_OWNED');
+      }
+      if (currentOwnership && String(currentOwnership.ownerId) === String(req.user.id) && parcel.verificationStatus === 'verified') {
+        throw new AppError('You are already recorded as the current proprietor of this verified parcel. Use parcel management or the marketplace workflow.', 409, 'ALREADY_REGISTERED_OWNER');
+      }
+      const existing = await Registration.findOne({ where: { parcelId: parcel.id, applicantId: req.user.id, status: { [Op.in]: ['submitted', 'under_review', 'information_requested'] } }, transaction, lock: transaction.LOCK.UPDATE });
       if (existing) throw new AppError('You already have a pending registration for this parcel', 409, 'REGISTRATION_PENDING');
-      const created = await Registration.create({ parcelId, applicantId: req.user.id, status: 'submitted' }, { transaction });
-      await recordAuditRequired(req, { action: 'registration.submit', entityType: 'registration', entityId: created.id, metadata: { parcelId } }, transaction);
-      return created;
+      const created = await Registration.create({
+        parcelId: parcel.id,
+        applicantId: req.user.id,
+        status: 'submitted',
+        claimDetails: {
+          ownershipDeclaration: true,
+          declarationAcceptedAt: new Date().toISOString(),
+          submissionType: input.parcel ? 'new_parcel_claim' : 'existing_parcel_claim',
+        },
+      }, { transaction });
+      if (['unverified', 'rejected'].includes(parcel.verificationStatus)) {
+        parcel.verificationStatus = 'submitted';
+        await parcel.save({ transaction });
+      }
+      await recordAuditRequired(req, { action: 'registration.submit', entityType: 'registration', entityId: created.id, metadata: { parcelId: parcel.id, newParcelClaim: Boolean(input.parcel), parcelNumber: parcel.parcelNumber } }, transaction);
+      return { registration: created, parcelId: parcel.id, newParcelClaim: Boolean(input.parcel) };
     });
-    return sendSuccess(res, { data: registration, statusCode: 201, message: 'Registration submitted' });
+    const reviewers = await User.findAll({ where: { role: { [Op.in]: ['registrar', 'super_administrator'] }, status: 'active' }, attributes: ['id'] });
+    await Promise.all(reviewers.map(({ id }) => notify(id, {
+      type: 'registration',
+      title: 'Property verification request',
+      body: `A ${result.newParcelClaim ? 'new parcel claim' : 'registry claim'} for parcel #${result.parcelId} is awaiting review.`,
+    })));
+    return sendSuccess(res, { data: result.registration, statusCode: 201, message: 'Registration submitted for verification. It is not yet verified or listed for sale.' });
   })
 );
 
@@ -555,6 +771,9 @@ router.post(
       registration.applicantResponse = body.response;
       registration.informationRequest = null;
       registration.status = 'under_review';
+      const parcel = await LandParcel.findByPk(registration.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (parcel?.verificationStatus === 'information_required') parcel.verificationStatus = 'under_review';
+      await parcel?.save({ transaction });
       await registration.save({ transaction });
       await recordAuditRequired(req, {
         action: 'registration.additional_information.provided',
@@ -596,16 +815,29 @@ router.post(
         if (registration.status !== 'submitted') throw new AppError('Only a submitted application can enter review.', 409, 'REGISTRATION_NOT_SUBMITTED');
         registration.status = 'under_review';
         registration.reviewStage = 'document_review';
+        const parcel = await LandParcel.findByPk(registration.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+        if (parcel && !['verified', 'suspended'].includes(parcel.verificationStatus)) parcel.verificationStatus = 'under_review';
+        await parcel?.save({ transaction });
       } else if (decision === 'advance_stage') {
         if (registration.status !== 'under_review') throw new AppError('Move the application into review before advancing its stage.', 409, 'REGISTRATION_NOT_IN_REVIEW');
         const expectedStage = REGISTRATION_STAGES[REGISTRATION_STAGES.indexOf(registration.reviewStage) + 1];
         if (!expectedStage || body.stage !== expectedStage) throw new AppError(`The next review stage is ${expectedStage || 'the final decision'}.`, 409, 'INVALID_REVIEW_STAGE');
         registration.reviewStage = expectedStage;
+        const parcel = await LandParcel.findByPk(registration.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+        if (parcel && !['verified', 'suspended'].includes(parcel.verificationStatus)) {
+          parcel.verificationStatus = expectedStage === 'decision' ? 'registrar_review' : expectedStage === 'parcel_verification' ? 'survey_review' : 'under_review';
+          await parcel.save({ transaction });
+        }
       } else if (decision === 'request_information') {
         if (!['submitted', 'under_review'].includes(registration.status)) throw new AppError('Additional information can only be requested from an active application.', 409, 'REGISTRATION_CLOSED');
         registration.status = 'information_requested';
         registration.informationRequest = body.informationRequest;
         registration.applicantResponse = null;
+        const parcel = await LandParcel.findByPk(registration.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+        if (parcel && parcel.verificationStatus !== 'verified') {
+          parcel.verificationStatus = 'information_required';
+          await parcel.save({ transaction });
+        }
         notification = { title: 'More information needed', body: body.informationRequest };
       } else if (decision === 'flag') {
         if (!['submitted', 'under_review', 'information_requested'].includes(registration.status)) throw new AppError('This registration cannot be flagged in its current state.', 409, 'REGISTRATION_CLOSED');
@@ -663,6 +895,7 @@ router.post(
         }
 
         parcel.status = 'active';
+        parcel.verificationStatus = 'verified';
         await parcel.save({ transaction });
         const onChain = await blockchainPayload(registration.parcelId, {
           entityType: 'registration',
@@ -676,6 +909,13 @@ router.post(
           payload: { ...onChain },
           transaction,
         });
+      }
+      if (decision === 'reject') {
+        const parcel = await LandParcel.findByPk(registration.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
+        if (parcel && parcel.verificationStatus !== 'verified') {
+          parcel.verificationStatus = 'rejected';
+          await parcel.save({ transaction });
+        }
       }
       await registration.save({ transaction });
       await recordAuditRequired(req, {
@@ -830,6 +1070,13 @@ router.post(
         throw new AppError('Transfer participants cannot review their own transfer', 403, 'SELF_REVIEW_FORBIDDEN');
       }
       if (transfer.status !== 'pending') throw new AppError('Transfer has already been reviewed', 409, 'TRANSFER_CLOSED');
+      const saleCase = await MarketplaceSaleCase.findOne({ where: { transferId: transfer.id }, transaction, lock: transaction.LOCK.UPDATE });
+      if (saleCase && decision === 'approve' && saleCase.status !== 'transfer_filed') {
+        throw new AppError('The marketplace sale must complete due diligence, required documents and consent review before registry approval.', 409, 'SALE_PROCESS_INCOMPLETE');
+      }
+      if (decision === 'approve' && transfer.boardConsentRequired && transfer.boardConsentStatus !== 'granted') {
+        throw new AppError('This transfer requires Land Control Board consent before the Registrar can approve it.', 409, 'BOARD_CONSENT_REQUIRED');
+      }
       transfer.status = decision === 'approve' ? 'approved' : 'rejected';
       transfer.reviewedBy = req.user.id;
       transfer.reviewedAt = new Date();
@@ -867,14 +1114,26 @@ router.post(
         }
 
         const now = new Date();
+        if (saleCase) {
+          saleCase.status = 'registry_review';
+          await saleCase.save({ transaction });
+          await MarketplaceSaleCaseEvent.create({ saleCaseId: saleCase.id, actorId: req.user.id, action: 'registrar_review', fromStatus: 'transfer_filed', toStatus: 'registry_review', note: body.notes, createdAt: now }, { transaction });
+        }
         await Ownership.update(
           { isCurrent: false, endedAt: now },
           { where: { parcelId: transfer.parcelId, ownerId: transfer.fromOwnerId, isCurrent: true }, transaction }
         );
         await Ownership.create(
-          { parcelId: transfer.parcelId, ownerId: transfer.toOwnerId, sharePercent: 100, isCurrent: true, acquiredAt: now },
+          { parcelId: transfer.parcelId, ownerId: transfer.toOwnerId, sharePercent: 100, isCurrent: true, acquiredAt: now, acquisitionPriceKes: saleCase?.agreedPriceKes ?? transfer.salePriceKes ?? null },
           { transaction }
         );
+        if (saleCase) {
+          saleCase.status = 'completed';
+          await saleCase.save({ transaction });
+          await MarketplaceSaleCaseEvent.create({ saleCaseId: saleCase.id, actorId: req.user.id, action: 'registry_transfer_approved', fromStatus: 'registry_review', toStatus: 'completed', note: body.notes, createdAt: now }, { transaction });
+          await MarketplaceListing.update({ status: 'sold' }, { where: { id: saleCase.listingId }, transaction });
+          await LandParcel.update({ marketplaceStatus: 'not_listed' }, { where: { id: transfer.parcelId }, transaction });
+        }
         const onChain = await blockchainPayload(transfer.parcelId, {
           entityType: 'transfer',
           entityId: transfer.id,
@@ -889,6 +1148,12 @@ router.post(
           payload: { ...onChain },
           transaction,
         });
+      }
+      if (saleCase && decision === 'reject') {
+        const previousStatus = saleCase.status;
+        saleCase.status = 'disputed';
+        await saleCase.save({ transaction });
+        await MarketplaceSaleCaseEvent.create({ saleCaseId: saleCase.id, actorId: req.user.id, action: 'registry_transfer_rejected', fromStatus: previousStatus, toStatus: 'disputed', note: body.notes, createdAt: new Date() }, { transaction });
       }
       await recordAuditRequired(req, {
         action: `transfer.review.${decision}`,
