@@ -7,6 +7,9 @@ import { useResource } from './useResource.js';
 const emptyForm = {
   parcelNumber: '',
   county: '',
+  subCounty: '',
+  locality: '',
+  landControlArea: '',
   block: '',
   location: '',
   areaHectares: '',
@@ -28,6 +31,7 @@ export default function ParcelsPanel({ user }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [examParcel, setExamParcel] = useState(null);
   const [examForm, setExamForm] = useState(null);
+  const [examDocuments, setExamDocuments] = useState([]);
   const [examBusy, setExamBusy] = useState(false);
   const [examError, setExamError] = useState('');
   const [examNotice, setExamNotice] = useState('');
@@ -86,6 +90,9 @@ export default function ParcelsPanel({ user }) {
       await api.createParcel({
         parcelNumber: form.parcelNumber,
         county: form.county,
+        subCounty: form.subCounty || undefined,
+        locality: form.locality || undefined,
+        landControlArea: form.landControlArea || undefined,
         block: form.block || undefined,
         location: form.location || undefined,
         areaHectares: form.areaHectares ? Number(form.areaHectares) : undefined,
@@ -116,12 +123,21 @@ export default function ParcelsPanel({ user }) {
     }
   };
 
-  const openExamination = (parcel) => {
+  const openExamination = async (parcel) => {
     setExamParcel(parcel);
     setExamError('');
     setExamNotice('');
+    try {
+      const { data: documents } = await api.parcelDocuments(parcel.id);
+      setExamDocuments(documents || []);
+    } catch {
+      setExamDocuments([]);
+    }
     setExamForm({
       county: parcel.county || '',
+      subCounty: parcel.subCounty || '',
+      locality: parcel.locality || '',
+      landControlArea: parcel.landControlArea || '',
       block: parcel.block || '',
       location: parcel.location || '',
       areaHectares: parcel.areaHectares ?? '',
@@ -131,6 +147,10 @@ export default function ParcelsPanel({ user }) {
       landUse: parcel.landUse || '',
       classification: parcel.classification || '',
       cadastralReference: parcel.cadastralReference || '',
+      locationSource: parcel.locationSource || 'approximate',
+      officialCadastralSource: parcel.officialCadastralSource || '',
+      officialCadastralDocumentId: parcel.officialCadastralDocumentId || '',
+      officialCadastralGeometry: parcel.officialCadastralGeometry ? JSON.stringify(parcel.officialCadastralGeometry, null, 2) : '',
       cadastralInformation: JSON.stringify(parcel.cadastralInformation ?? {}, null, 2),
       surveyInformation: JSON.stringify(parcel.surveyInformation ?? {}, null, 2),
       encumbrances: JSON.stringify(parcel.encumbrances ?? [], null, 2),
@@ -150,6 +170,9 @@ export default function ParcelsPanel({ user }) {
     try {
       const payload = {
         county: examForm.county.trim(),
+        subCounty: examForm.subCounty.trim() || null,
+        locality: examForm.locality.trim() || null,
+        landControlArea: examForm.landControlArea.trim() || null,
         block: examForm.block.trim() || null,
         location: examForm.location.trim() || null,
         areaHectares: examForm.areaHectares === '' ? null : Number(examForm.areaHectares),
@@ -159,7 +182,12 @@ export default function ParcelsPanel({ user }) {
         landUse: examForm.landUse.trim() || null,
         classification: examForm.classification.trim() || null,
         cadastralReference: examForm.cadastralReference.trim() || null,
+        locationSource: examForm.locationSource,
+        officialCadastralSource: examForm.officialCadastralSource.trim() || null,
+        officialCadastralDocumentId: examForm.officialCadastralDocumentId || null,
       };
+      const geometryText = examForm.officialCadastralGeometry.trim();
+      payload.officialCadastralGeometry = geometryText ? JSON.parse(geometryText) : null;
       for (const key of ['cadastralInformation', 'surveyInformation', 'encumbrances', 'restrictions', 'cautions', 'charges', 'consents']) {
         const parsed = JSON.parse(examForm[key] || (['cadastralInformation', 'surveyInformation'].includes(key) ? '{}' : '[]'));
         if (['cadastralInformation', 'surveyInformation'].includes(key) && (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))) {
@@ -225,6 +253,9 @@ export default function ParcelsPanel({ user }) {
           <form onSubmit={createParcel} style={{ background: 'rgba(2,6,23,0.5)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '1rem', marginBottom: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <Field label="Parcel number *"><input style={inputStyle} required value={form.parcelNumber} onChange={(event) => setForm({ ...form, parcelNumber: event.target.value })} /></Field>
             <Field label="County *"><input style={inputStyle} required value={form.county} onChange={(event) => setForm({ ...form, county: event.target.value })} /></Field>
+            <Field label="Sub-county"><input style={inputStyle} value={form.subCounty} onChange={(event) => setForm({ ...form, subCounty: event.target.value })} /></Field>
+            <Field label="Locality"><input style={inputStyle} value={form.locality} onChange={(event) => setForm({ ...form, locality: event.target.value })} /></Field>
+            <Field label="Land control area"><input style={inputStyle} value={form.landControlArea} onChange={(event) => setForm({ ...form, landControlArea: event.target.value })} /></Field>
             <Field label="Block"><input style={inputStyle} value={form.block} onChange={(event) => setForm({ ...form, block: event.target.value })} /></Field>
             <Field label="Location"><input style={inputStyle} value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} /></Field>
             <Field label="Area (hectares)"><input style={inputStyle} type="number" step="0.0001" min="0" value={form.areaHectares} onChange={(event) => setForm({ ...form, areaHectares: event.target.value })} /></Field>
@@ -275,6 +306,13 @@ export default function ParcelsPanel({ user }) {
               <Badge tone="neutral"><MapPin size={12} /> {detail.county}{detail.location ? ` · ${detail.location}` : ''}</Badge>
               <Badge tone="neutral"><LandPlot size={12} /> {detail.areaHectares ? `${detail.areaHectares} ha` : 'Area not recorded'}</Badge>
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, color: '#cbd5e1', fontSize: '.82rem' }}>
+              <span>Sub-county: {detail.subCounty || 'Not recorded'}</span>
+              <span>Locality: {detail.locality || 'Not recorded'}</span>
+              <span>Land control area: {detail.landControlArea || 'Not recorded'}</span>
+              <span>Land use: {detail.landUse || 'Not recorded'}</span>
+              <span>Map source: {detail.locationSource === 'official_cadastral' ? 'Official cadastral (cited)' : detail.locationSource === 'user_submitted' ? 'User submitted' : 'Approximate / not cadastral'}</span>
+            </div>
             <div>
               <h4 style={{ margin: '0 0 6px 0', color: '#e2e8f0' }}>Current ownership</h4>
               {(detail.ownerships || []).length === 0 ? <EmptyState>No ownership record has been created for this parcel.</EmptyState> : (
@@ -310,6 +348,9 @@ export default function ParcelsPanel({ user }) {
           <Notice tone="info">Enter information from reviewed source records. Changes are written to the parcel register and audit trail; keep the supporting source document in the parcel file.</Notice>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
             <Field label="County *"><input required maxLength={80} style={inputStyle} value={examForm.county} onChange={(event) => setExamForm({ ...examForm, county: event.target.value })} /></Field>
+            <Field label="Sub-county"><input maxLength={80} style={inputStyle} value={examForm.subCounty} onChange={(event) => setExamForm({ ...examForm, subCounty: event.target.value })} /></Field>
+            <Field label="Locality"><input maxLength={120} style={inputStyle} value={examForm.locality} onChange={(event) => setExamForm({ ...examForm, locality: event.target.value })} /></Field>
+            <Field label="Land control area"><input maxLength={120} style={inputStyle} value={examForm.landControlArea} onChange={(event) => setExamForm({ ...examForm, landControlArea: event.target.value })} /></Field>
             <Field label="Block"><input maxLength={80} style={inputStyle} value={examForm.block} onChange={(event) => setExamForm({ ...examForm, block: event.target.value })} /></Field>
             <Field label="Location"><input maxLength={160} style={inputStyle} value={examForm.location} onChange={(event) => setExamForm({ ...examForm, location: event.target.value })} /></Field>
             <Field label="Area (hectares)"><input type="number" min="0" step="0.0001" style={inputStyle} value={examForm.areaHectares} onChange={(event) => setExamForm({ ...examForm, areaHectares: event.target.value })} /></Field>
@@ -319,6 +360,10 @@ export default function ParcelsPanel({ user }) {
             <Field label="Cadastral reference"><input maxLength={160} style={inputStyle} value={examForm.cadastralReference} onChange={(event) => setExamForm({ ...examForm, cadastralReference: event.target.value })} /></Field>
             <Field label="Latitude"><input type="number" min="-90" max="90" step="0.0000001" style={inputStyle} value={examForm.latitude} onChange={(event) => setExamForm({ ...examForm, latitude: event.target.value })} /></Field>
             <Field label="Longitude"><input type="number" min="-180" max="180" step="0.0000001" style={inputStyle} value={examForm.longitude} onChange={(event) => setExamForm({ ...examForm, longitude: event.target.value })} /></Field>
+            <Field label="Location source"><select style={inputStyle} value={examForm.locationSource} onChange={(event) => setExamForm({ ...examForm, locationSource: event.target.value })}><option value="approximate">Approximate</option><option value="user_submitted">User submitted</option><option value="official_cadastral">Official cadastral (requires source)</option></select></Field>
+            <Field label="Official source reference"><input maxLength={255} style={inputStyle} value={examForm.officialCadastralSource} onChange={(event) => setExamForm({ ...examForm, officialCadastralSource: event.target.value })} placeholder="Plan number, registry reference, or citation" /></Field>
+            <Field label="Cited current survey plan"><select style={inputStyle} value={examForm.officialCadastralDocumentId} onChange={(event) => setExamForm({ ...examForm, officialCadastralDocumentId: event.target.value })}><option value="">Select a parcel survey plan</option>{examDocuments.filter((doc) => doc.category === 'survey_plan' && doc.isCurrent).map((doc) => <option key={doc.id} value={doc.id}>#{doc.id} · {doc.originalName}</option>)}</select></Field>
+            <Field label="Official boundary GeoJSON (Polygon / MultiPolygon)" hint="Use coordinates from a verified plan only, in [longitude, latitude] order. Leave blank if only a source-backed point is available."><textarea rows={5} style={{ ...inputStyle, resize: 'vertical', fontFamily: 'monospace', fontSize: '.78rem' }} value={examForm.officialCadastralGeometry} onChange={(event) => setExamForm({ ...examForm, officialCadastralGeometry: event.target.value })} placeholder='{"type":"Polygon","coordinates":[...]}' /></Field>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
             {[

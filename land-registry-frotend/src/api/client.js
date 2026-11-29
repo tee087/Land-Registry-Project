@@ -284,6 +284,7 @@ export const api = {
   // Land registry
   searchParcel: (parcelNumber) => request('/parcels/search', { query: { q: parcelNumber }, auth: true }),
   listParcels: (query) => request('/parcels', { query, auth: true }),
+  listGisParcels: (query) => request('/parcels/geospatial', { query, auth: true }),
   getParcel: (id) => request(`/parcels/${id}`, { auth: true }),
   createParcel: (input) => request('/parcels', { method: 'POST', body: input, auth: true }),
   updateParcel: (id, input) => request(`/parcels/${id}`, { method: 'PATCH', body: input, auth: true }),

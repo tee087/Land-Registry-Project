@@ -10,6 +10,7 @@ import DepartmentServices from './components/DepartmentServices.jsx';
 import ServiceDetail from './components/ServiceDetail.jsx';
 import { Notice } from './components/ui.jsx';
 import AccountModeApprovalPage from './components/AccountModeApprovalPage.jsx';
+import GISWorkspace from './components/GISWorkspace.jsx';
 
 function approximateGeometryCenter(geometry) {
   const points = [];
@@ -300,7 +301,7 @@ export default function App() {
   }, [user]);
 
   useEffect(() => {
-    if (!user || (activeTab !== 'gis' && activeTab !== 'forensic')) return undefined;
+    if (!user || activeTab !== 'forensic') return undefined;
     const pending = Promise.resolve().then(loadParcels);
     return () => {
       pending.catch(() => {});
@@ -868,7 +869,8 @@ export default function App() {
         )}
 
         {/* PAGE 4: GIS MAP */}
-        {activeTab === 'gis' && (
+        {activeTab === 'gis' && <GISWorkspace user={user} />}
+        {activeTab === 'legacy-gis' && (
           <div style={{ maxWidth: '1100px', margin: '2.5rem auto', padding: '0 1rem' }}>
             <div style={{ marginBottom: '1.5rem' }}>
               <h2 style={{ color: '#ffffff', margin: 0, fontSize: '2.2rem', textShadow: '0 2px 10px rgba(0,0,0,0.8)' }}>Parcel Coordinates</h2>

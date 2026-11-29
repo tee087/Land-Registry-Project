@@ -25,6 +25,7 @@ LandParcel.hasMany(Ownership, { foreignKey: 'parcelId', as: 'ownerships' });
 LandParcel.hasMany(Registration, { foreignKey: 'parcelId', as: 'registrations' });
 LandParcel.hasMany(Transfer, { foreignKey: 'parcelId', as: 'transfers' });
 LandParcel.hasMany(Document, { foreignKey: 'parcelId', as: 'documents' });
+LandParcel.belongsTo(Document, { foreignKey: 'officialCadastralDocumentId', as: 'officialCadastralDocument' });
 LandParcel.hasMany(Evidence, { foreignKey: 'parcelId', as: 'evidence' });
 LandParcel.hasMany(SurveyRequest, { foreignKey: 'parcelId', as: 'surveyRequests' });
 

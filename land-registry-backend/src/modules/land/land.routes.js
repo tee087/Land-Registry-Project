@@ -9,6 +9,7 @@ import { AppError, sendSuccess } from '../../utils/responseHandler.js';
 import { User, LandParcel, Ownership, Registration, Transfer, Document, SurveyRequest } from '../../models/index.js';
 import { recordAuditRequired, notify } from '../../services/audit.service.js';
 import { enqueueBlockchainEvent, computeRegistryRecordReference, EVENT_TYPE } from '../../services/blockchain.service.js';
+import { isValidCadastralGeometry } from '../../utils/cadastral-geometry.js';
 
 const router = Router();
 router.use(['/parcels', '/registrations', '/transfers'], authenticate);
@@ -22,6 +23,13 @@ const parseId = (value, label = 'id') => {
   const id = Number.parseInt(value, 10);
   if (!Number.isInteger(id) || id <= 0) throw new AppError(`Invalid ${label}`, 422, 'VALIDATION_ERROR');
   return id;
+};
+
+const validCoordinatePair = (latitude, longitude) => {
+  if (latitude == null || longitude == null || String(latitude).trim() === '' || String(longitude).trim() === '') return false;
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180;
 };
 
 const REGISTRATION_STAGES = ['document_review', 'ownership_verification', 'parcel_verification', 'interests_review', 'decision'];
@@ -153,6 +161,93 @@ router.get(
   })
 );
 
+router.get('/parcels/geospatial', asyncHandler(async (req, res) => {
+  const limit = Math.min(300, Math.max(1, Number.parseInt(req.query.limit, 10) || 150));
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const clauses = [{ [Op.or]: [
+    { [Op.and]: [{ latitude: { [Op.ne]: null } }, { longitude: { [Op.ne]: null } }] },
+    { officialCadastralGeometry: { [Op.ne]: null } },
+    { surveyInformation: { [Op.ne]: null } },
+  ] }];
+  for (const [queryKey, field] of [
+    ['county', 'county'], ['subCounty', 'subCounty'], ['locality', 'locality'],
+    ['landControlArea', 'landControlArea'], ['landUse', 'landUse'],
+  ]) {
+    const value = String(req.query[queryKey] || '').trim();
+    if (value) clauses.push({ [field]: { [Op.iLike]: `%${value}%` } });
+  }
+  const search = String(req.query.q || '').trim();
+  if (search) {
+    if (search.length > 100) throw new AppError('GIS search is too long.', 422, 'VALIDATION_ERROR');
+    clauses.push({ [Op.or]: ['parcelNumber', 'cadastralReference', 'block', 'location', 'locality'].map((field) => ({ [field]: { [Op.iLike]: `%${search}%` } })) });
+  }
+
+  if (!hasPermission(req.user, 'land:read') && req.user.role === 'surveyor') {
+    const assigned = await SurveyRequest.findAll({ where: { assignedSurveyorId: req.user.id }, attributes: ['parcelId'] });
+    const parcelIds = [...new Set(assigned.map((row) => String(row.parcelId)))];
+    if (!parcelIds.length) return sendSuccess(res, { data: [], meta: { page, limit, total: 0, totalPages: 0 }, message: 'Geospatial parcel records' });
+    clauses.push({ id: { [Op.in]: parcelIds } });
+  }
+
+  const { count, rows } = await LandParcel.findAndCountAll({
+    where: { [Op.and]: clauses },
+    attributes: [
+      'id', 'parcelNumber', 'county', 'subCounty', 'locality', 'landControlArea', 'block', 'location',
+      'areaHectares', 'landUse', 'cadastralReference', 'latitude', 'longitude', 'locationSource',
+      'officialCadastralGeometry', 'officialCadastralSource', 'officialCadastralDocumentId', 'surveyInformation', 'status',
+    ],
+    include: [{ model: Document, as: 'officialCadastralDocument', attributes: ['id', 'parcelId', 'category', 'isCurrent'], required: false }],
+    limit,
+    offset: (page - 1) * limit,
+    order: [['parcelNumber', 'ASC']],
+  });
+  const data = rows.map((record) => {
+    const parcel = record.get({ plain: true });
+    const sourceDocument = parcel.officialCadastralDocument;
+    const hasCitedOfficialSource = Boolean(
+      parcel.officialCadastralSource
+      && String(sourceDocument?.parcelId) === String(parcel.id)
+      && sourceDocument?.isCurrent
+      && sourceDocument.category === 'survey_plan'
+    );
+    const officialCadastralGeometry = hasCitedOfficialSource && isValidCadastralGeometry(parcel.officialCadastralGeometry)
+      ? parcel.officialCadastralGeometry
+      : null;
+    const survey = parcel.surveyInformation?.status === 'completed' ? parcel.surveyInformation.surveyData : null;
+    const surveyGeometry = isValidCadastralGeometry(survey?.boundaryGeoJson) ? survey.boundaryGeoJson : null;
+    const hasLocation = validCoordinatePair(parcel.latitude, parcel.longitude);
+    const surveyPoint = survey?.coordinates && validCoordinatePair(survey.coordinates.latitude, survey.coordinates.longitude)
+      ? { latitude: Number(survey.coordinates.latitude), longitude: Number(survey.coordinates.longitude) }
+      : null;
+    return {
+      id: parcel.id,
+      parcelNumber: parcel.parcelNumber,
+      county: parcel.county,
+      subCounty: parcel.subCounty,
+      locality: parcel.locality,
+      landControlArea: parcel.landControlArea,
+      block: parcel.block,
+      location: parcel.location,
+      areaHectares: parcel.areaHectares,
+      landUse: parcel.landUse,
+      cadastralReference: parcel.cadastralReference,
+      latitude: hasLocation ? parcel.latitude : null,
+      longitude: hasLocation ? parcel.longitude : null,
+      locationSource: hasLocation
+        ? parcel.locationSource === 'official_cadastral' && !hasCitedOfficialSource ? 'source_unverified' : parcel.locationSource
+        : null,
+      officialCadastralGeometry,
+      officialCadastralSource: (officialCadastralGeometry || (parcel.locationSource === 'official_cadastral' && hasCitedOfficialSource)) ? parcel.officialCadastralSource : null,
+      surveyGeometry,
+      surveyPoint,
+      surveyAreaHectares: survey?.areaHectares ?? null,
+      surveyPlanReference: survey?.surveyPlanReference ?? null,
+      status: parcel.status,
+    };
+  }).filter((parcel) => (parcel.latitude != null && parcel.longitude != null) || parcel.officialCadastralGeometry || parcel.surveyGeometry || parcel.surveyPoint);
+  return sendSuccess(res, { data, meta: { page, limit, total: count, totalPages: Math.ceil(count / limit) }, message: 'Geospatial parcel records' });
+}));
+
 router.get(
   '/parcels/:id',
   asyncHandler(async (req, res) => {
@@ -187,8 +282,10 @@ router.post(
   '/parcels',
   authorize('land:create'),
   asyncHandler(async (req, res) => {
-    const { parcelNumber, county, block, location, areaHectares, latitude, longitude } = req.body || {};
+    const { parcelNumber, county, subCounty, locality, landControlArea, block, location, areaHectares, latitude, longitude, locationSource = 'approximate' } = req.body || {};
     if (!parcelNumber || !county) throw new AppError('parcelNumber and county are required', 422, 'VALIDATION_ERROR');
+    if (!['approximate', 'user_submitted'].includes(locationSource)) throw new AppError('New parcel map points must be labelled approximate or user submitted until supported by a cited official cadastral source.', 422, 'INVALID_LOCATION_SOURCE');
+    if ((latitude != null || longitude != null) && !validCoordinatePair(latitude, longitude)) throw new AppError('Enter both latitude and longitude using valid decimal coordinates.', 422, 'INVALID_COORDINATES');
     const normalized = String(parcelNumber).trim().toUpperCase();
     const parcel = await LandParcel.sequelize.transaction(async (transaction) => {
       if (await LandParcel.findOne({ where: { parcelNumber: normalized }, transaction, lock: transaction.LOCK.UPDATE })) {
@@ -197,11 +294,15 @@ router.post(
       const created = await LandParcel.create({
         parcelNumber: normalized,
         county: String(county).trim(),
+        subCounty: subCounty ? String(subCounty).trim() : null,
+        locality: locality ? String(locality).trim() : null,
+        landControlArea: landControlArea ? String(landControlArea).trim() : null,
         block: block ? String(block).trim() : null,
         location: location ? String(location).trim() : null,
         areaHectares: areaHectares ?? null,
         latitude: latitude ?? null,
         longitude: longitude ?? null,
+        locationSource,
         registeredBy: req.user.id,
       }, { transaction });
       await recordAuditRequired(req, { action: 'parcel.create', entityType: 'land_parcel', entityId: created.id, metadata: { parcelNumber: created.parcelNumber } }, transaction);
@@ -216,16 +317,41 @@ router.patch(
   authorize('land:update'),
   asyncHandler(async (req, res) => {
     const parcelId = parseId(req.params.id);
-    const scalarFields = ['county', 'block', 'location', 'areaHectares', 'latitude', 'longitude', 'tenure', 'landUse', 'classification', 'cadastralReference'];
+    const scalarFields = [
+      'county', 'subCounty', 'locality', 'landControlArea', 'block', 'location', 'areaHectares',
+      'latitude', 'longitude', 'locationSource', 'officialCadastralSource', 'officialCadastralDocumentId',
+      'tenure', 'landUse', 'classification', 'cadastralReference',
+    ];
     const jsonObjectFields = ['cadastralInformation', 'surveyInformation'];
+    const geometryFields = ['officialCadastralGeometry'];
     const jsonListFields = ['encumbrances', 'restrictions', 'cautions', 'charges', 'consents'];
-    const allowed = new Set([...scalarFields, ...jsonObjectFields, ...jsonListFields]);
+    const allowed = new Set([...scalarFields, ...jsonObjectFields, ...geometryFields, ...jsonListFields]);
     const suppliedFields = Object.keys(req.body || {});
     if (!suppliedFields.length || suppliedFields.some((field) => !allowed.has(field))) {
       throw new AppError('Only parcel and examination fields can be updated here. Change parcel status through the freeze/release action.', 422, 'INVALID_PARCEL_UPDATE');
     }
     for (const field of scalarFields) {
-      if (req.body[field] === undefined || req.body[field] === null || req.body[field] === '') continue;
+      if (req.body[field] === undefined) continue;
+      if (field === 'county' && (req.body[field] == null || String(req.body[field]).trim() === '')) {
+        throw new AppError('County is required.', 422, 'VALIDATION_ERROR');
+      }
+      if (field === 'officialCadastralDocumentId') {
+        if (req.body[field] === null || req.body[field] === '') {
+          req.body[field] = null;
+          continue;
+        }
+        const documentId = Number(req.body[field]);
+        if (!Number.isSafeInteger(documentId) || documentId <= 0) throw new AppError('Invalid officialCadastralDocumentId value', 422, 'VALIDATION_ERROR');
+        req.body[field] = documentId;
+        continue;
+      }
+      if (field === 'locationSource' && !['official_cadastral', 'approximate', 'user_submitted'].includes(req.body[field])) {
+        throw new AppError('Invalid locationSource value', 422, 'VALIDATION_ERROR');
+      }
+      if (req.body[field] === null || req.body[field] === '') {
+        req.body[field] = null;
+        continue;
+      }
       if (['areaHectares', 'latitude', 'longitude'].includes(field)) {
         const number = Number(req.body[field]);
         if (!Number.isFinite(number) || (field === 'areaHectares' && number <= 0)
@@ -234,7 +360,7 @@ router.patch(
           throw new AppError(`Invalid ${field} value`, 422, 'VALIDATION_ERROR');
         }
         req.body[field] = number;
-      } else if (typeof req.body[field] !== 'string' || req.body[field].trim().length > ({ county: 80, block: 80, location: 160, tenure: 80, landUse: 120, classification: 120, cadastralReference: 160 }[field] || 160)) {
+      } else if (typeof req.body[field] !== 'string' || req.body[field].trim().length > ({ county: 80, subCounty: 80, locality: 120, landControlArea: 120, block: 80, location: 160, officialCadastralSource: 255, tenure: 80, landUse: 120, classification: 120, cadastralReference: 160 }[field] || 160)) {
         throw new AppError(`Invalid ${field} value`, 422, 'VALIDATION_ERROR');
       } else {
         req.body[field] = req.body[field].trim();
@@ -245,6 +371,13 @@ router.patch(
       if (value === undefined || value === null) continue;
       if (typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > 12000) {
         throw new AppError(`${field} must be a JSON object no larger than 12 KB`, 422, 'VALIDATION_ERROR');
+      }
+    }
+    for (const field of geometryFields) {
+      const value = req.body[field];
+      if (value === undefined || value === null) continue;
+      if (!isValidCadastralGeometry(value) || JSON.stringify(value).length > 1_000_000) {
+        throw new AppError(`${field} must be a valid GeoJSON Polygon or MultiPolygon with longitude/latitude positions.`, 422, 'VALIDATION_ERROR');
       }
     }
     for (const field of jsonListFields) {
@@ -258,6 +391,23 @@ router.patch(
     const parcel = await LandParcel.sequelize.transaction(async (transaction) => {
       const record = await LandParcel.findByPk(parcelId, { transaction, lock: transaction.LOCK.UPDATE });
       if (!record) throw new AppError('Parcel not found', 404, 'PARCEL_NOT_FOUND');
+      const finalGeometry = req.body.officialCadastralGeometry === undefined ? record.officialCadastralGeometry : req.body.officialCadastralGeometry;
+      const finalLocationSource = req.body.locationSource === undefined ? record.locationSource : req.body.locationSource;
+      const finalSource = req.body.officialCadastralSource === undefined ? record.officialCadastralSource : req.body.officialCadastralSource;
+      const finalDocumentId = req.body.officialCadastralDocumentId === undefined ? record.officialCadastralDocumentId : req.body.officialCadastralDocumentId;
+      if (finalGeometry || finalLocationSource === 'official_cadastral') {
+        const finalLatitude = req.body.latitude === undefined ? record.latitude : req.body.latitude;
+        const finalLongitude = req.body.longitude === undefined ? record.longitude : req.body.longitude;
+        if ((finalGeometry && finalLocationSource !== 'official_cadastral') || !finalSource || !finalDocumentId
+          || (!finalGeometry && (finalLatitude == null || finalLongitude == null))) {
+          throw new AppError('Official cadastral data needs a source reference and a current survey-plan document attached to this parcel. Add either a recorded official point or a valid boundary geometry.', 422, 'OFFICIAL_CADASTRAL_SOURCE_REQUIRED');
+        }
+        const sourceDocument = await Document.findOne({
+          where: { id: finalDocumentId, parcelId, category: 'survey_plan', isCurrent: true },
+          transaction,
+        });
+        if (!sourceDocument) throw new AppError('Choose a current survey-plan document attached to this parcel before marking geometry official.', 422, 'OFFICIAL_CADASTRAL_SOURCE_REQUIRED');
+      }
       const changes = {};
       for (const field of suppliedFields) {
         const before = record[field];

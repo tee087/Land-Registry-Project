@@ -1,0 +1,38 @@
+.gis-map {
+  width: 100%;
+  min-height: 450px;
+  height: min(68vh, 680px);
+  background: #0b1220;
+  z-index: 0;
+}
+
+.gis-map .leaflet-control-attribution {
+  font-size: 10px;
+}
+
+.gis-map .leaflet-popup-content-wrapper,
+.gis-map .leaflet-popup-tip {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.gis-map .leaflet-popup-content {
+  margin: 10px 14px;
+}
+
+.gis-map .leaflet-popup-content strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #7dd3fc;
+}
+
+.gis-map .leaflet-popup-close-button {
+  color: #cbd5e1 !important;
+}
+
+@media (max-width: 760px) {
+  .gis-map {
+    min-height: 390px;
+    height: 56vh;
+  }
+}
