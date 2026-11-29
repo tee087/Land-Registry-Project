@@ -66,7 +66,8 @@ router.get(
     if (q.length > 80) throw new AppError('Parcel number is too long', 422, 'VALIDATION_ERROR');
     const match = await LandParcel.findOne({ where: { parcelNumber: q }, attributes: ['id'] });
     if (!match) return sendSuccess(res, { data: null, message: 'Parcel not found' });
-    if (req.user.role === 'landowner' && req.user.accountType === 'buyer') {
+    const buyerCapable = req.user.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(req.user.accountType);
+    if (buyerCapable && !(await isOwner(req.user.id, match.id))) {
       const summary = await LandParcel.findByPk(match.id, {
         attributes: ['id', 'parcelNumber', 'county', 'location', 'areaHectares', 'block', 'latitude', 'longitude', 'status', 'createdAt', 'updatedAt'],
       });
@@ -84,7 +85,7 @@ router.get(
           as: 'ownerships',
           where: { isCurrent: true },
           required: false,
-          include: [{ model: User, as: 'owner', attributes: req.user.accountType === 'buyer' ? ['id', 'fullName'] : ['id', 'fullName', 'email'] }],
+          include: [{ model: User, as: 'owner', attributes: req.user.role === 'user' ? ['id', 'fullName'] : ['id', 'fullName', 'email'] }],
         },
         {
           model: Document,
@@ -384,7 +385,7 @@ router.post(
   '/transfers',
   authorize('transfer:create'),
   asyncHandler(async (req, res) => {
-    if (req.user.role !== 'administrator' && req.user.accountType === 'buyer') {
+    if (!['administrator', 'system_administrator', 'super_administrator'].includes(req.user.role) && req.user.accountType === 'buyer') {
       throw new AppError('Buyer accounts cannot initiate a sale transfer. The current owner must submit it.', 403, 'SELLER_ACCOUNT_REQUIRED');
     }
     const parcelId = parseId(req.body?.parcelId, 'parcelId');

@@ -20,6 +20,9 @@ the controls below.
 - Production registration creates pending accounts and sends expiring, single-use
   email verification links. Password recovery is generic-response and revokes all
   outstanding refresh sessions when the password changes.
+- Public registration creates a standard `user` account; buyer/seller mode is separate
+  from the system role. Professional and administration roles require a reviewed
+  appointment/invitation reference and privileged roles require TOTP MFA enrollment.
 - Privileged roles are restricted to MFA enrollment until a TOTP authenticator is
   enabled. TOTP secrets are encrypted with AES-256-GCM; sign-in then requires the
   current six-digit code. The encryption key is separate from database storage.
@@ -38,8 +41,10 @@ the controls below.
    `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Add `S3_ENDPOINT`
    for a non-AWS S3-compatible provider and set `S3_FORCE_PATH_STYLE` only if that
    provider requires it.
-   Also configure `FRONTEND_URL`, `REDIS_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-   `SMTP_PASSWORD`, `SMTP_FROM`, and `MFA_ENCRYPTION_KEY`. Generate the MFA key from
+   Also configure `FRONTEND_URL`, `REDIS_URL`, `RESEND_API_KEY`, `RESEND_FROM`, and
+   `MFA_ENCRYPTION_KEY`. Use a Resend sending key and set `RESEND_FROM` to the sender
+   email address only (for example, `noreply@auth.landregistrychain.name.ng`) on the
+   verified sending domain. Generate the MFA key from
    32 cryptographically random bytes, hex encoded. Store a protected recovery copy;
    losing it makes enrolled MFA secrets unreadable and requires a controlled reset.
 2. Keep the Neon URL and storage credentials in Vercel server-side environment
@@ -58,7 +63,7 @@ the controls below.
 
 ### Security, operations, and legal authority
 
-- Apply the new auth-token and MFA migrations before deployment. Verify SMTP delivery,
+- Apply the new auth-token and MFA migrations before deployment. Verify Resend email delivery,
   link expiry and one-time use, email resend behavior, password reset, refresh-session
   revocation, Redis behavior across multiple API instances, and privileged MFA in a
   separate preview environment. Redis/store or email provider failure behavior still
@@ -67,7 +72,7 @@ the controls below.
   first login is restricted to authenticator setup; test device replacement, loss,
   compromised-account freeze, and identity re-proofing before enabling the role.
 - Define registrar invitations and privileged-role approval, recovery, and removal
-  procedures. Public self-registration only creates landowner accounts.
+  procedures. Public self-registration only creates standard user accounts.
 - Define who may create, freeze, review, approve, correct, and transfer records.
   Require separation of duties for high-impact changes and document appeal and
   correction procedures.

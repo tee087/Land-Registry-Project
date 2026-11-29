@@ -232,6 +232,13 @@ textarea {
 .lrc-profile-security-row > div > strong { display: flex; align-items: center; gap: 8px; color: #f1f5f9 !important; }
 .lrc-profile-security-row > div > strong svg { color: #38bdf8; }
 .lrc-profile-security-row p { margin: 5px 0 0; color: #94a3b8; font-size: .8rem; line-height: 1.5; }
+.lrc-profile-sessions { display: grid; gap: 8px; margin-top: 10px; }
+.lrc-profile-session { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid rgba(148,163,184,.18); border-radius: 11px; background: rgba(15,23,42,.34); }
+.lrc-profile-session > div { display: grid; gap: 3px; min-width: 0; }
+.lrc-profile-session strong { color: #e2e8f0; font-size: .85rem; }
+.lrc-profile-session span, .lrc-profile-session small { color: #94a3b8; font-size: .76rem; overflow-wrap: anywhere; }
+.lrc-dashboard-shell[data-theme="light"] .lrc-profile-session { background: #f8fafc; border-color: #dbe3ee; }
+.lrc-dashboard-shell[data-theme="light"] .lrc-profile-session strong { color: #0f172a; }
 .lrc-dashboard-shell[data-theme="light"] .lrc-dashboard-topcard { background: linear-gradient(115deg,#fff,#f8fafc) !important; }
 .lrc-dashboard-shell[data-theme="light"] .lrc-workspace-title,
 .lrc-dashboard-shell[data-theme="light"] .lrc-profile-page-heading h2 { color: #0f172a; }

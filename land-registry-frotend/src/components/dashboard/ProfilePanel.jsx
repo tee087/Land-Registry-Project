@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, Save, Wallet, Key, AlertTriangle, Trash2, ShieldCheck, Sun, Moon, LogOut, Smartphone, MailCheck, CalendarDays, UserRound, Settings2, CheckCircle2, Copy, Check } from 'lucide-react';
+import { Camera, Save, Wallet, Key, AlertTriangle, Trash2, ShieldCheck, Sun, Moon, LogOut, Smartphone, MailCheck, CalendarDays, UserRound, Settings2, CheckCircle2, Copy, Check, MonitorSmartphone, ShieldAlert, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api, tokenStore } from '../../api/client.js';
 import { Badge, Button, Card, Field, Notice, PasswordField, StatusBadge, inputStyle } from '../ui.jsx';
@@ -71,9 +71,18 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
   const [reviewError, setReviewError] = useState(null);
   const [reviewNotice, setReviewNotice] = useState(null);
   const canUseMfa = Boolean(user);
-  const systemAccessLabel = user?.role === 'landowner'
-    ? 'Standard property account'
-    : ({ registrar: 'Registry reviewer', administrator: 'Administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+  const systemAccessLabel = user?.role === 'user'
+    ? 'Standard account'
+    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+  const [sessions, setSessions] = useState([]);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+  const [sessionsError, setSessionsError] = useState('');
+  const [sessionActionId, setSessionActionId] = useState('');
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [deletionReason, setDeletionReason] = useState('');
+  const [deletionBusy, setDeletionBusy] = useState(false);
+  const [deletionError, setDeletionError] = useState('');
+  const [deletionNotice, setDeletionNotice] = useState('');
   const completionItems = [Boolean(user?.fullName), Boolean(user?.emailVerifiedAt), Boolean(user?.phone), Boolean(user?.hasAvatar)];
   const completion = Math.round((completionItems.filter(Boolean).length / completionItems.length) * 100);
   const formatProfileDate = (value) => value ? new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium' }).format(new Date(value)) : 'Not available';
@@ -94,6 +103,18 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
       active = false;
     };
   }, [user]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.listSessions(), api.accountDeletionRequest()])
+      .then(([sessionResponse, deletionResponse]) => {
+        if (!active) return;
+        setSessions(sessionResponse.data || []);
+        setDeletionRequest(deletionResponse.data || null);
+      })
+      .catch((error) => { if (active) setSessionsError(error.message || 'Unable to load account security details.'); });
+    return () => { active = false; };
+  }, [user?.id]);
 
   useEffect(() => {
     let active = true;
@@ -294,6 +315,81 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
     }
   };
 
+  const refreshSessions = async () => {
+    setSessionsBusy(true);
+    setSessionsError('');
+    try {
+      const { data } = await api.listSessions();
+      setSessions(data || []);
+    } catch (err) {
+      setSessionsError(err.message || 'Unable to load your active sessions.');
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const revokeSession = async (session) => {
+    if (session.current && !window.confirm('Sign out this device now?')) return;
+    setSessionActionId(session.id);
+    setSessionsError('');
+    try {
+      await api.revokeSession(session.id);
+      if (session.current) {
+        await onLogout?.();
+        return;
+      }
+      setSessions((current) => current.filter((item) => item.id !== session.id));
+    } catch (err) {
+      setSessionsError(err.message || 'Unable to sign out that session.');
+    } finally {
+      setSessionActionId('');
+    }
+  };
+
+  const revokeOtherSessions = async () => {
+    setSessionsBusy(true);
+    setSessionsError('');
+    try {
+      await api.revokeOtherSessions();
+      await refreshSessions();
+    } catch (err) {
+      setSessionsError(err.message || 'Unable to sign out other sessions.');
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const requestDeletion = async () => {
+    if (!window.confirm('Submit your account for deletion review? If approved, sign-in will be disabled and identifying profile fields removed. Registry and audit records may be retained where required.')) return;
+    setDeletionBusy(true);
+    setDeletionError('');
+    setDeletionNotice('');
+    try {
+      const { data } = await api.requestAccountDeletion(deletionReason);
+      setDeletionRequest(data);
+      setDeletionNotice('Your request was sent for review. Your account remains active while it is reviewed.');
+    } catch (err) {
+      setDeletionError(err.message || 'Unable to submit an account deletion request.');
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
+  const cancelDeletion = async () => {
+    setDeletionBusy(true);
+    setDeletionError('');
+    setDeletionNotice('');
+    try {
+      await api.cancelAccountDeletionRequest();
+      setDeletionRequest((current) => current ? { ...current, status: 'cancelled' } : current);
+      setDeletionNotice('Your account deletion request was cancelled.');
+    } catch (err) {
+      setDeletionError(err.message || 'Unable to cancel the account deletion request.');
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
   return (
     <div className="lrc-profile-page">
       <div className="lrc-profile-page-heading">
@@ -306,7 +402,8 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
           ['profile-account', 'Account'],
           ['profile-preferences', 'Preferences'],
           ['profile-security', 'Security'],
-          ...(!['administrator', 'registrar'].includes(user?.role) ? [['profile-board-access', 'Board access']] : []),
+          ['profile-account-deletion', 'Account deletion'],
+          ...(!['administrator', 'system_administrator', 'super_administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) ? [['profile-board-access', 'Board access']] : []),
         ].map(([sectionId, label]) => <button key={sectionId} type="button" onClick={() => scrollToProfileSection(sectionId)}>{label}</button>)}
       </nav>
 
@@ -387,13 +484,14 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
           <div><span>Member since</span><strong><CalendarDays size={15} />{formatProfileDate(user?.createdAt)}</strong></div>
           <div><span>Last sign-in</span><strong><CalendarDays size={15} />{formatProfileDate(user?.lastLoginAt)}</strong></div>
         </div>
-        {user?.role === 'landowner' && <div className="lrc-profile-mode-settings">
-          <div><strong>Workspace mode</strong><p>Request a change between Buyer, Seller, or Both. Your current mode stays active until the site owner approves the request.</p></div>
+        {user?.role === 'user' && <div className="lrc-profile-mode-settings">
+          <div><strong>Workspace mode</strong><p>Request a change between Buyer, Seller, Both, or Property investor. Your current mode stays active until the site owner approves the request.</p></div>
           <div className="lrc-profile-theme-options" role="group" aria-label="Request workspace mode change">
             {[
               ['buyer', 'Buyer'],
               ['seller', 'Seller'],
               ['buyer_seller', 'Both'],
+              ['investor', 'Property investor'],
             ].map(([mode, label]) => <Button key={mode} type="button" variant={user?.accountType === mode ? 'primary' : 'secondary'} aria-pressed={user?.accountType === mode} disabled={modeBusy} onClick={() => onRequestModeChange?.(mode)}>{label}{user?.accountType === mode ? ' · Current' : ''}</Button>)}
           </div>
           {modeBusy && <small role="status">Sending your approval request…</small>}
@@ -428,6 +526,21 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
         <div className="lrc-profile-security-row"><div><strong><Key size={16} /> Password</strong><p>Use a unique password and update it if you think it may have been exposed.</p></div><Button type="button" variant="secondary" disabled={recoveryBusy} onClick={sendPasswordReset}>{recoveryBusy ? 'Sending…' : 'Email password reset link'}</Button></div>
         {recoveryError && <Notice tone="error" style={{ marginTop: '0.8rem' }}>{recoveryError}</Notice>}
         {recoveryNotice && <Notice tone="info" style={{ marginTop: '0.8rem' }}>{recoveryNotice}</Notice>}
+        <div className="lrc-profile-setting-divider" />
+        <div className="lrc-profile-security-row">
+          <div><strong><MonitorSmartphone size={16} /> Active sessions</strong><p>Review devices signed in to your account and sign out any you no longer use.</p></div>
+          <Button type="button" variant="secondary" disabled={sessionsBusy || sessions.length < 2} onClick={revokeOtherSessions}>Sign out other devices</Button>
+        </div>
+        {sessionsError && <Notice tone="error" style={{ marginTop: '0.8rem' }}>{sessionsError}</Notice>}
+        {sessionsBusy ? <p role="status">Loading sessions…</p> : (
+          <div className="lrc-profile-sessions">
+            {sessions.map((session) => <div className="lrc-profile-session" key={session.id}>
+              <div><strong>{session.current ? 'This device' : 'Signed-in device'}</strong><span>{session.device}</span><small>Signed in {formatProfileDate(session.signedInAt)} · Expires {formatProfileDate(session.expiresAt)}</small></div>
+              <Button type="button" variant="secondary" disabled={sessionActionId === session.id} onClick={() => revokeSession(session)}>{sessionActionId === session.id ? 'Signing out…' : session.current ? 'Sign out here' : 'Sign out'}</Button>
+            </div>)}
+            {!sessions.length && <p>No active sessions found.</p>}
+          </div>
+        )}
         <div className="lrc-profile-setting-divider" />
         <div className="lrc-profile-security-row"><div><strong><ShieldCheck size={16} /> Authenticator app</strong><p>Add an extra sign-in check using Google Authenticator, Microsoft Authenticator, Authy, or another time-based code app.</p></div></div>
         {canUseMfa ? (user?.mfaEnabled ? (
@@ -464,7 +577,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
         {mfaNotice && <Notice tone="info" style={{ marginTop: '0.8rem' }}>{mfaNotice}</Notice>}
       </Card>
 
-      {!['administrator', 'registrar'].includes(user?.role) && (
+      {!['administrator', 'system_administrator', 'super_administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) && (
         <Card id="profile-board-access" title="Board & reviewer access" subtitle="Submit appointment details for review. A request does not grant permissions or equal statutory Land Control Board appointment.">
           <form onSubmit={submitReviewerRequest} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.8rem' }}>
             <Field label="Request type *">
@@ -519,6 +632,22 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
 
       <Card title="Sign out" subtitle="End your current session on this device.">
         <Button variant="danger" onClick={onLogout}><LogOut size={15} /> Log out</Button>
+      </Card>
+
+      <Card id="profile-account-deletion" title="Account deletion" subtitle="Deletion requests are reviewed to protect records that must be retained for registry, audit, or legal purposes.">
+        {deletionRequest?.status === 'pending' ? (
+          <div className="lrc-profile-action-block"><Notice tone="info">Your deletion request is awaiting review. Your account remains active until a reviewer decides.</Notice><Button type="button" variant="secondary" disabled={deletionBusy} onClick={cancelDeletion}><XCircle size={15} /> Cancel request</Button></div>
+        ) : (
+          <>
+            {deletionRequest?.status === 'rejected' && <Notice tone="warning">Your previous request was not approved. Contact support if you need help with your account data.</Notice>}
+            <Field label="Reason for deletion (optional)">
+              <textarea style={{ ...inputStyle, minHeight: 84, resize: 'vertical' }} maxLength={500} value={deletionReason} onChange={(event) => setDeletionReason(event.target.value)} placeholder="Tell us why you want to close this account." />
+            </Field>
+            <Button type="button" variant="danger" disabled={deletionBusy} onClick={requestDeletion}><ShieldAlert size={15} /> {deletionBusy ? 'Submitting…' : 'Request account deletion'}</Button>
+          </>
+        )}
+        {deletionError && <Notice tone="error" style={{ marginTop: '0.8rem' }}>{deletionError}</Notice>}
+        {deletionNotice && <Notice tone="success" style={{ marginTop: '0.8rem' }}>{deletionNotice}</Notice>}
       </Card>
     </div>
   );

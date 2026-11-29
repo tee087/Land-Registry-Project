@@ -14,8 +14,8 @@ function Count({ label, value, tone }) {
 }
 
 export default function BlockchainPanel({ user }) {
-  const isAdmin = user?.role === 'administrator';
-  const canVerify = ['administrator', 'registrar', 'auditor'].includes(user?.role);
+  const isAdmin = ['administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canVerify = ['administrator', 'system_administrator', 'super_administrator', 'registrar', 'auditor'].includes(user?.role);
   const [version, setVersion] = useState(0);
   const [parcelNumber, setParcelNumber] = useState('');
   const [verification, setVerification] = useState(null);

@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import * as controller from './auth.controller.js';
 import { validate } from '../../middleware/validate.js';
 import { authenticate } from '../../middleware/authenticate.js';
-import { registerSchema, loginSchema, googleAuthSchema, refreshSchema, emailVerificationSchema, resetPasswordSchema, passwordResetRequestSchema, mfaSetupSchema, mfaCodeSchema } from './auth.validation.js';
+import { registerSchema, loginSchema, googleAuthSchema, refreshSchema, emailVerificationSchema, resetPasswordSchema, passwordResetRequestSchema, mfaSetupSchema, mfaCodeSchema, sessionIdSchema } from './auth.validation.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import env from '../../config/environment.js';
 import { createRateLimitStore } from '../../config/redis-rate-limit.js';
@@ -21,5 +21,8 @@ router.post('/mfa/setup', authenticate, validate(mfaSetupSchema), asyncHandler(c
 router.post('/mfa/enable', authenticate, validate(mfaCodeSchema), asyncHandler(controller.enableMfa));
 router.post('/refresh', authLimiter, validate(refreshSchema), asyncHandler(controller.refresh));
 router.post('/logout', validate(refreshSchema), asyncHandler(controller.logout));
+router.get('/sessions', authenticate, asyncHandler(controller.sessions));
+router.delete('/sessions/:sessionId', authenticate, validate(sessionIdSchema, 'params'), asyncHandler(controller.revokeSession));
+router.post('/sessions/revoke-others', authenticate, asyncHandler(controller.revokeOtherSessions));
 router.get('/me', authenticate, asyncHandler(controller.me));
 export default router;

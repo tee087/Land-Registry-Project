@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, Users } from 'lucide-react';
+import { RefreshCw, Users, UserRoundX, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Badge, Button, Card, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle, shortHash } from '../ui.jsx';
 import { useResource } from './useResource.js';
@@ -16,6 +16,13 @@ export default function UsersPanel({ user }) {
     { enabled: Boolean(user) }
   );
   const rows = data?.data || [];
+  const canManageSuperAdmins = user?.role === 'super_administrator';
+  const deletionResource = useResource(
+    () => api.listAccountDeletionRequests(),
+    `${user?.id}:${version}:deletion-requests`,
+    { enabled: Boolean(user && ['administrator', 'system_administrator', 'super_administrator'].includes(user.role)) }
+  );
+  const deletionRequests = deletionResource.data?.data || [];
 
   const refresh = async () => {
     setVersion((value) => value + 1);
@@ -38,12 +45,23 @@ export default function UsersPanel({ user }) {
   };
 
   const changeRole = async (target, role) => {
-    if (!window.confirm(`Assign ${role} to ${target.fullName || target.email}? Confirm that any required appointment evidence has been independently reviewed.`)) return;
+    let appointmentReference;
+    if (role !== 'user') {
+      appointmentReference = window.prompt(`Enter the verified appointment, invitation, or evidence reference for ${role}:`);
+      if (!appointmentReference?.trim()) {
+        await refresh();
+        return;
+      }
+    }
+    if (!window.confirm(`Assign ${role.replaceAll('_', ' ')} to ${target.fullName || target.email}? Confirm that the appointment evidence and authority were independently reviewed.`)) {
+      await refresh();
+      return;
+    }
     setBusyId(target.id);
     setError(null);
     setNotice(null);
     try {
-      await api.updateUserRole(target.id, role);
+      await api.updateUserRole(target.id, { role, ...(appointmentReference ? { appointmentReference: appointmentReference.trim() } : {}) });
       setNotice(`${target.fullName || target.email} is now ${role}.`);
       await refresh();
     } catch (err) {
@@ -53,10 +71,30 @@ export default function UsersPanel({ user }) {
     }
   };
 
+  const reviewDeletion = async (request, decision) => {
+    const action = decision === 'approved' ? 'approve deletion and disable this account' : 'decline this deletion request';
+    if (!window.confirm(`Are you sure you want to ${action} for ${request.account?.email}?`)) return;
+    const reviewNotes = window.prompt('Add a short review note (required):');
+    if (!reviewNotes?.trim()) return;
+    setBusyId(`deletion-${request.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.reviewAccountDeletionRequest(request.id, { decision, reviewNotes: reviewNotes.trim() });
+      setNotice(decision === 'approved' ? 'Account profile anonymized and disabled. Registry/audit links remain.' : 'Deletion request declined.');
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Unable to review the deletion request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
+    <div style={{ display: 'grid', gap: '1rem' }}>
     <Card
       title="User administration"
-      subtitle="Review identity and appointment evidence before granting staff access. Registrar access currently covers registry workflows across all counties; do not assign it for a county-only appointment or treat this app as proof of statutory board membership. Administrator access cannot be assigned here."
+      subtitle="Standard accounts can register only as buyer/seller modes. Assign professional roles only after independently checking appointment evidence; a role assignment does not itself prove statutory authority. Only the super administrator can appoint system administrators."
       actions={<Button variant="secondary" onClick={refresh}><RefreshCw size={14} /> Refresh</Button>}
     >
       {error && <Notice tone="error" style={{ marginBottom: '0.8rem' }}>{error}</Notice>}
@@ -82,21 +120,21 @@ export default function UsersPanel({ user }) {
                   <select
                     aria-label={`Change role for ${row.fullName || row.email}`}
                     style={{ ...inputStyle, width: 'auto', padding: '6px 8px', fontSize: '0.8rem' }}
-                    value={row.role === 'administrator' ? 'administrator' : row.role}
-                    disabled={busyId === row.id || row.role === 'administrator'}
+                    value={row.role}
+                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator'].includes(row.role) && !canManageSuperAdmins)}
                     onChange={(event) => changeRole(row, event.target.value)}
                   >
-                    {row.role === 'administrator' && <option value="administrator">administrator (protected)</option>}
-                    <option value="landowner">landowner</option>
-                    <option value="registrar">registrar</option>
-                    <option value="investigator">investigator</option>
-                    <option value="auditor">auditor</option>
+                    {['user', 'registrar', 'surveyor', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator'].map((role) => (
+                      <option key={role} value={role} disabled={['system_administrator', 'super_administrator'].includes(role) && !canManageSuperAdmins}>
+                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'System administrator', super_administrator: 'Super administrator' })[role]}
+                      </option>
+                    ))}
                   </select>
                   <select
                     aria-label={`Change account status for ${row.fullName || row.email}`}
                     style={{ ...inputStyle, width: 'auto', padding: '6px 8px', fontSize: '0.8rem' }}
                     value={row.status}
-                    disabled={busyId === row.id}
+                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator'].includes(row.role) && !canManageSuperAdmins)}
                     onChange={(event) => changeStatus(row, event.target.value)}
                   >
                     <option value="active">active</option>
@@ -111,5 +149,19 @@ export default function UsersPanel({ user }) {
         />
       )}
     </Card>
+    <Card title="Account deletion reviews" subtitle="Approving disables sign-in and replaces profile identifiers. Registry and audit history remain linked to a de-identified account where retention is required." actions={<Button variant="secondary" onClick={refresh}><RefreshCw size={14} /> Refresh</Button>}>
+      {deletionResource.loading ? <Spinner label="Loading deletion requests…" /> : deletionResource.error ? <Notice tone="error">{deletionResource.error}</Notice> : deletionRequests.length === 0 ? <p>No deletion requests are waiting for review.</p> : (
+        <div style={{ display: 'grid', gap: '0.75rem' }}>
+          {deletionRequests.map((request) => <div key={request.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', padding: '0.9rem', border: '1px solid rgba(148,163,184,.2)', borderRadius: '12px' }}>
+            <div><strong>{request.account?.fullName}</strong><div style={{ color: '#94a3b8', fontSize: '.82rem' }}>{request.account?.email} · Requested {formatDate(request.createdAt)}</div>{request.reason && <p>{request.reason}</p>}</div>
+            <div style={{ display: 'flex', gap: '.5rem' }}>
+              <Button variant="danger" disabled={busyId === `deletion-${request.id}`} onClick={() => reviewDeletion(request, 'approved')}><UserRoundX size={14} /> Approve & disable</Button>
+              <Button variant="secondary" disabled={busyId === `deletion-${request.id}`} onClick={() => reviewDeletion(request, 'rejected')}><X size={14} /> Decline</Button>
+            </div>
+          </div>)}
+        </div>
+      )}
+    </Card>
+    </div>
   );
 }

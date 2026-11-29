@@ -122,7 +122,7 @@ export async function sendAccountModeApprovalRequest({ request, user, token }) {
   if (!env.email.resendApiKey && !transport) throw new Error('Email delivery is not configured');
   const approvalUrl = new URL('/approve-account-mode', env.frontendUrl);
   approvalUrl.hash = new URLSearchParams({ token }).toString();
-  const modeLabel = (value) => ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer and seller' }[value] || value);
+  const modeLabel = (value) => ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer and seller', investor: 'Property investor' }[value] || value);
   const text = [
     'An account mode change is awaiting approval.',
     '',

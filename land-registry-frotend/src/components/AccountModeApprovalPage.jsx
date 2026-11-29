@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client.js';
 
-const modeName = (value) => ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer and seller' }[value] || value || 'Unknown');
+const modeName = (value) => ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer and seller', investor: 'Property investor' }[value] || value || 'Unknown');
 
 export default function AccountModeApprovalPage() {
   const token = new URLSearchParams(window.location.hash.slice(1)).get('token') || '';

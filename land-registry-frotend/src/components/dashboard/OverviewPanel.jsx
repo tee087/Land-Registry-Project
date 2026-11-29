@@ -5,9 +5,13 @@ import { Button, Card, EmptyState, Notice, Spinner, StatusBadge, formatDate } fr
 import { useResource } from './useResource.js';
 
 const ROLE_COPY = {
-  landowner: 'Manage your parcels, submit registration requests, and transfer ownership.',
+  user: 'Browse land as a buyer, manage recorded property as an owner, or use both marketplace modes.',
   registrar: 'Review registration and transfer requests, manage parcels, and verify titles on chain.',
+  surveyor: 'Review survey material and parcel geometry within your appointed authority.',
+  land_control_board_member: 'Review matters referred to your appointed board authority when consent is required.',
   administrator: 'Full system administration: users, parcels, reviews, audit, and blockchain operations.',
+  system_administrator: 'Full system administration: users, parcels, reviews, audit, and blockchain operations.',
+  super_administrator: 'Manage system administrators and platform access with elevated oversight.',
   investigator: 'Read land records, manage evidence custody, and review investigation indicators.',
   auditor: 'Read registry records, review audit trails, and inspect registration and transfer history.',
 };
@@ -16,6 +20,7 @@ const ACCOUNT_COPY = {
   buyer: 'Your buyer workspace brings registry searches and incoming purchase or transfer requests together. A registry search is a due diligence aid, not an official certificate.',
   seller: 'Manage your land records, prepare required sale documents, and track transfer requests. Ownership changes only after the authorized registry review.',
   buyer_seller: 'Manage your land records and review incoming or outgoing transfer requests from one workspace.',
+  investor: 'Review land opportunities, manage property you own, and track purchase or transfer activity from one workspace.',
 };
 
 function StatCard({ icon: Icon, label, value, tone = '#38bdf8' }) {
@@ -59,9 +64,9 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
   const pendingTransfers = transfers.filter((row) => row.status === 'pending');
   const frozen = parcels.filter((row) => ['frozen', 'disputed', 'archived'].includes(row.status));
   const owned = parcels.filter((row) => row.status === 'active');
-  const isStaff = ['registrar', 'administrator', 'auditor', 'investigator'].includes(user?.role);
-  const isBuyer = user?.role === 'landowner' && ['buyer', 'buyer_seller'].includes(user?.accountType);
-  const isSeller = user?.role === 'landowner' && ['seller', 'buyer_seller'].includes(user?.accountType);
+  const isStaff = ['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'auditor', 'investigator'].includes(user?.role);
+  const isBuyer = user?.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(user?.accountType);
+  const isSeller = user?.role === 'user' && ['seller', 'buyer_seller', 'investor'].includes(user?.accountType);
   const relevantPendingTransfers = pendingTransfers.filter((row) => (isBuyer && String(row.toOwnerId) === String(user?.id)) || (isSeller && String(row.fromOwnerId) === String(user?.id)) || isStaff);
   const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
   const workspaceLabel = isBuyer && isSeller ? 'BUYER + SELLER SERVICES' : isBuyer ? 'BUYER SERVICES' : isSeller ? 'SELLER SERVICES' : isStaff ? 'REGISTRY OPERATIONS' : 'PROPERTY WORKSPACE';
@@ -72,7 +77,7 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
         <div className="lrc-overview-hero-copy">
           <span className="lrc-overview-eyebrow">{workspaceLabel}</span>
           <h2>{greeting}, {user?.fullName?.split(' ')[0] || 'there'}</h2>
-          <p>{user?.role === 'landowner' ? (ACCOUNT_COPY[user?.accountType] || ACCOUNT_COPY.buyer_seller) : ROLE_COPY[user?.role] || 'Your role-based registry workspace.'}</p>
+        <p>{user?.role === 'user' ? (ACCOUNT_COPY[user?.accountType] || ACCOUNT_COPY.buyer_seller) : ROLE_COPY[user?.role] || 'Your role-based registry workspace.'}</p>
           <div className="lrc-overview-hero-actions">
             {isBuyer && isSeller ? <>
               <Button onClick={onFindLand}><LandPlot size={15} /> Search land records</Button>
@@ -85,7 +90,7 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
               <Button onClick={() => onNavigate('registrations')}><FileCheck2 size={15} /> Start a registration</Button>
               <Button variant="secondary" onClick={() => onNavigate('parcels')}><LandPlot size={15} /> My properties</Button>
               <Button variant="ghost" onClick={() => onNavigate('transfers')}><ArrowRight size={15} /> Sales and transfers</Button>
-            </> : user?.role === 'landowner' ? <>
+            </> : user?.role === 'user' ? <>
               <Button onClick={() => onNavigate('parcels')}><LandPlot size={15} /> My properties</Button>
               <Button variant="secondary" onClick={() => onNavigate('transfers')}><ArrowRight size={15} /> Transfer activity</Button>
             </> : <>

@@ -11,8 +11,12 @@ import Evidence from './Evidence.js';
 import EvidenceCustody from './EvidenceCustody.js';
 import ForensicFinding from './ForensicFinding.js';
 import BlockchainTransaction from './BlockchainTransaction.js';
+import AccountDeletionRequest from './AccountDeletionRequest.js';
 
 // User / RefreshToken associations are already declared in RefreshToken.js.
+User.hasMany(AccountDeletionRequest, { foreignKey: 'userId', as: 'accountDeletionRequests' });
+AccountDeletionRequest.belongsTo(User, { foreignKey: 'userId', as: 'account' });
+AccountDeletionRequest.belongsTo(User, { foreignKey: 'reviewedBy', as: 'reviewer' });
 
 // Parcels
 LandParcel.belongsTo(User, { foreignKey: 'registeredBy', as: 'registeredByUser' });
@@ -72,4 +76,5 @@ export {
   EvidenceCustody,
   ForensicFinding,
   BlockchainTransaction,
+  AccountDeletionRequest,
 };

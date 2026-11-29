@@ -119,10 +119,10 @@ after(async () => {
 });
 
 test('end-to-end registry workflow over the real API and database', async (t) => {
-  const owner1 = await createUser({ name: 'owner1', role: 'landowner', walletAddress: wallet(1) });
-  const owner2 = await createUser({ name: 'owner2', role: 'landowner', walletAddress: wallet(2) });
+  const owner1 = await createUser({ name: 'owner1', role: 'user', walletAddress: wallet(1) });
+  const owner2 = await createUser({ name: 'owner2', role: 'user', walletAddress: wallet(2) });
   const registrar = await createUser({ name: 'registrar', role: 'registrar' });
-  const admin = await createUser({ name: 'admin', role: 'administrator' });
+  const admin = await createUser({ name: 'admin', role: 'system_administrator' });
   const investigator = await createUser({ name: 'investigator', role: 'investigator' });
   const auditor = await createUser({ name: 'auditor', role: 'auditor' });
 

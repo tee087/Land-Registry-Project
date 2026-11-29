@@ -66,7 +66,7 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
   }, [density]);
 
   useEffect(() => {
-    if (role !== 'landowner') return undefined;
+    if (role !== 'user') return undefined;
     let active = true;
     const syncRequest = async () => {
       try {
@@ -103,18 +103,18 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
   }, [menuOpen]);
 
   const sections = useMemo(() => {
-    const isBuyer = ['buyer', 'buyer_seller'].includes(user?.accountType);
-    const isSeller = ['seller', 'buyer_seller'].includes(user?.accountType);
+    const isBuyer = ['buyer', 'buyer_seller', 'investor'].includes(user?.accountType);
+    const isSeller = ['seller', 'buyer_seller', 'investor'].includes(user?.accountType);
     const base = [
       { id: 'overview', label: 'Overview' },
-      { id: 'parcels', label: isBuyer && !isSeller ? 'Land records' : role === 'landowner' ? 'My properties' : 'Parcels' },
+      { id: 'parcels', label: isBuyer && !isSeller ? 'Land records' : role === 'user' ? 'My properties' : 'Parcels' },
       { id: 'transfers', label: isBuyer && isSeller ? 'Purchases & sales' : isBuyer ? 'Purchase requests' : 'Sales & transfers' },
     ];
-    if (!isBuyer || isSeller || role !== 'landowner') base.push({ id: 'registrations', label: 'Registrations' }, { id: 'documents', label: 'Documents' });
-    if (['investigator', 'administrator'].includes(role)) base.push({ id: 'evidence', label: 'Evidence' });
-    if (['auditor', 'administrator'].includes(role)) base.push({ id: 'audit', label: 'Audit trail' });
-    if (role === 'administrator') base.push({ id: 'users', label: 'Users' });
-    if (['registrar', 'administrator', 'auditor'].includes(role)) base.push({ id: 'blockchain', label: 'Blockchain' });
+    if (!isBuyer || isSeller || role !== 'user') base.push({ id: 'registrations', label: 'Registrations' }, { id: 'documents', label: 'Documents' });
+    if (['investigator', 'administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'evidence', label: 'Evidence' });
+    if (['auditor', 'administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'audit', label: 'Audit trail' });
+    if (['administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'users', label: 'Users' });
+    if (['registrar', 'administrator', 'system_administrator', 'super_administrator', 'auditor'].includes(role)) base.push({ id: 'blockchain', label: 'Blockchain' });
     base.push({ id: 'notifications', label: 'Notifications' });
     base.push({ id: 'profile', label: 'Profile' });
     return base;
@@ -141,9 +141,9 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
     }
   };
 
-  const accountLabel = user?.role === 'landowner'
-    ? ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller' }[user?.accountType] || 'Property account')
-    : ({ registrar: 'Registry reviewer', administrator: 'Administrator', auditor: 'Auditor', investigator: 'Investigator' }[user?.role] || 'Registry staff');
+  const accountLabel = user?.role === 'user'
+    ? ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor' }[user?.accountType] || 'Property account')
+    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', auditor: 'Auditor', investigator: 'Investigator' }[user?.role] || 'Registry staff');
 
   const renderPanel = () => {
     switch (current) {
@@ -167,7 +167,7 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
         <div className="lrc-workspace-heading">
           <div>
             <span className="lrc-workspace-eyebrow">LANDREGISTRYCHAIN · SECURE WORKSPACE</span>
-            <h1 className="lrc-workspace-title">{user?.role === 'landowner' ? (user?.accountType === 'buyer' ? 'Buyer workspace' : user?.accountType === 'seller' ? 'Seller workspace' : user?.accountType === 'buyer_seller' ? 'Buyer + seller workspace' : 'Property workspace') : user?.role === 'registrar' ? 'Registry review workspace' : user?.role === 'administrator' ? 'Administration workspace' : user?.role === 'auditor' ? 'Audit and assurance workspace' : user?.role === 'investigator' ? 'Forensic workspace' : 'Registry workspace'}</h1>
+            <h1 className="lrc-workspace-title">{user?.role === 'user' ? (user?.accountType === 'buyer' ? 'Buyer workspace' : user?.accountType === 'seller' ? 'Seller workspace' : user?.accountType === 'investor' ? 'Property investor workspace' : 'Buyer + seller workspace') : user?.role === 'registrar' ? 'Registry review workspace' : ['administrator', 'system_administrator', 'super_administrator'].includes(user?.role) ? 'Administration workspace' : user?.role === 'surveyor' ? 'Surveyor workspace' : user?.role === 'land_control_board_member' ? 'Land Control Board workspace' : user?.role === 'auditor' ? 'Audit and assurance workspace' : user?.role === 'investigator' ? 'Forensic workspace' : 'Registry workspace'}</h1>
             <p className="lrc-workspace-subtitle">Welcome back, {user?.fullName || user?.email}. Your records and tasks are organized here.</p>
           </div>
           <div className="lrc-workspace-actions">

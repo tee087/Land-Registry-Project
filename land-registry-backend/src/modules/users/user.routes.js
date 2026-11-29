@@ -1,9 +1,15 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { Op } from 'sequelize';
 import User from '../../models/User.js';
+import RefreshToken from '../../models/RefreshToken.js';
+import AuthToken from '../../models/AuthToken.js';
+import AccountDeletionRequest from '../../models/AccountDeletionRequest.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorizeRoles } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
-import { updateProfileSchema, updateUserStatusSchema, updateUserRoleSchema, changePasswordSchema, reviewerAccessRequestSchema, profileAvatarSchema } from '../auth/auth.validation.js';
+import { updateProfileSchema, updateUserStatusSchema, updateUserRoleSchema, changePasswordSchema, reviewerAccessRequestSchema, profileAvatarSchema, accountDeletionRequestSchema, accountDeletionReviewSchema } from '../auth/auth.validation.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
 import { recordAudit, notify } from '../../services/audit.service.js';
@@ -24,6 +30,22 @@ const reviewerRequestLimiter = rateLimit({
   legacyHeaders: false,
   ...(env.redisUrl ? { store: createRateLimitStore('reviewer-access-request') } : {}),
 });
+const ADMIN_ROLES = ['administrator', 'system_administrator', 'super_administrator'];
+const PRIVILEGED_ASSIGNMENTS = ['registrar', 'surveyor', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator'];
+
+async function ensureAnotherActiveSuperAdministrator(target, action, nextValue, transaction) {
+  const wouldRemoveActiveSuper = target.role === 'super_administrator' && target.status === 'active'
+    && ((action === 'role' && nextValue !== 'super_administrator')
+      || (action === 'status' && nextValue !== 'active'));
+  if (!wouldRemoveActiveSuper) return;
+  const remaining = await User.count({
+    where: { role: 'super_administrator', status: 'active', id: { [Op.ne]: target.id } },
+    ...(transaction ? { transaction } : {}),
+  });
+  if (remaining === 0) {
+    throw new AppError('Keep at least one active super administrator to avoid locking the service out of administration.', 409, 'LAST_SUPER_ADMIN_PROTECTED');
+  }
+}
 
 const publicProfile = (user) => ({
   id: user.id,
@@ -128,6 +150,100 @@ router.patch('/me/password', validate(changePasswordSchema), asyncHandler(async 
   return sendSuccess(res, { message: 'Password changed successfully. All other sessions have been signed out; please sign in again with your new password.' });
 }));
 
+router.get('/me/deletion-request', asyncHandler(async (req, res) => {
+  const request = await AccountDeletionRequest.findOne({
+    where: { userId: req.user.id },
+    order: [['createdAt', 'DESC']],
+    attributes: ['id', 'status', 'reason', 'reviewNotes', 'reviewedAt', 'createdAt'],
+  });
+  return sendSuccess(res, { data: request, message: 'Account deletion request' });
+}));
+
+router.post('/me/deletion-request', validate(accountDeletionRequestSchema), asyncHandler(async (req, res) => {
+  const pending = await AccountDeletionRequest.findOne({ where: { userId: req.user.id, status: 'pending' } });
+  if (pending) throw new AppError('Your account deletion request is already awaiting review.', 409, 'DELETION_REQUEST_PENDING');
+  const request = await AccountDeletionRequest.create({ userId: req.user.id, reason: req.body.reason || null });
+  await recordAudit(req, { action: 'user.deletion.requested', entityType: 'user', entityId: req.user.id, metadata: { requestId: request.id } });
+  return sendSuccess(res, { data: { id: request.id, status: request.status }, message: 'Your account deletion request was submitted for review. Your account remains active until the review is complete.', statusCode: 202 });
+}));
+
+router.post('/me/deletion-request/cancel', asyncHandler(async (req, res) => {
+  const request = await AccountDeletionRequest.findOne({ where: { userId: req.user.id, status: 'pending' } });
+  if (!request) throw new AppError('There is no pending account deletion request to cancel.', 404, 'DELETION_REQUEST_NOT_FOUND');
+  request.status = 'cancelled';
+  request.reviewNotes = 'Cancelled by account holder.';
+  request.reviewedAt = new Date();
+  request.reviewedBy = req.user.id;
+  await request.save();
+  await recordAudit(req, { action: 'user.deletion.cancelled', entityType: 'user', entityId: req.user.id, metadata: { requestId: request.id } });
+  return sendSuccess(res, { data: { id: request.id, status: request.status }, message: 'Your account deletion request was cancelled.' });
+}));
+
+router.get('/account-deletion-requests', authorizeRoles(...ADMIN_ROLES), asyncHandler(async (req, res) => {
+  const rows = await AccountDeletionRequest.findAll({
+    where: { status: 'pending' },
+    order: [['createdAt', 'ASC']],
+  });
+  const data = await Promise.all(rows.map(async (row) => ({
+    ...row.get({ plain: true }),
+    account: await User.findByPk(row.userId, { attributes: ['id', 'fullName', 'email', 'role', 'status'] }),
+  })));
+  return sendSuccess(res, { data, message: 'Pending account deletion requests' });
+}));
+
+router.post('/account-deletion-requests/:id/review', authorizeRoles(...ADMIN_ROLES), validate(accountDeletionReviewSchema), asyncHandler(async (req, res) => {
+  const request = await AccountDeletionRequest.findByPk(req.params.id);
+  if (!request) throw new AppError('Deletion request not found.', 404, 'DELETION_REQUEST_NOT_FOUND');
+  if (request.status !== 'pending') throw new AppError('This deletion request has already been reviewed.', 409, 'DELETION_REQUEST_ALREADY_REVIEWED');
+  if (req.body.decision === 'approved' && String(request.userId) === String(req.user.id)) {
+    throw new AppError('You cannot approve deletion of your own account.', 403, 'SELF_DELETION_APPROVAL_FORBIDDEN');
+  }
+
+  let avatarKey = null;
+  await User.sequelize.transaction(async (transaction) => {
+    const lockedRequest = await AccountDeletionRequest.findByPk(request.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!lockedRequest || lockedRequest.status !== 'pending') throw new AppError('This deletion request has already been reviewed.', 409, 'DELETION_REQUEST_ALREADY_REVIEWED');
+    const target = await User.unscoped().findByPk(lockedRequest.userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!target) throw new AppError('Account not found.', 404, 'USER_NOT_FOUND');
+    if (req.body.decision === 'approved'
+      && ['administrator', 'system_administrator', 'super_administrator'].includes(target.role)
+      && req.user.role !== 'super_administrator') {
+      throw new AppError('Only a super administrator may approve deletion of an administrator account.', 403, 'SUPER_ADMIN_REQUIRED');
+    }
+    if (req.body.decision === 'approved') {
+      await ensureAnotherActiveSuperAdministrator(target, 'status', 'disabled', transaction);
+    }
+
+    lockedRequest.status = req.body.decision;
+    lockedRequest.reviewedBy = req.user.id;
+    lockedRequest.reviewNotes = req.body.reviewNotes;
+    lockedRequest.reviewedAt = new Date();
+    if (req.body.decision === 'approved') {
+      avatarKey = target.avatarKey;
+      target.fullName = `Deleted account ${target.id}`;
+      target.email = `deleted-${target.id}-${crypto.randomUUID()}@account.invalid`;
+      target.phone = null;
+      target.walletAddress = null;
+      target.passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), env.auth.bcryptRounds);
+      target.avatarKey = null;
+      target.avatarMimeType = null;
+      target.mfaSecretEncrypted = null;
+      target.mfaEnabledAt = null;
+      target.emailVerifiedAt = null;
+      target.deletedAt = new Date();
+      target.status = 'disabled';
+      lockedRequest.reason = null;
+      await target.save({ transaction });
+      await RefreshToken.update({ revokedAt: new Date() }, { where: { userId: target.id, revokedAt: null }, transaction });
+      await AuthToken.destroy({ where: { userId: target.id }, transaction });
+    }
+    await lockedRequest.save({ transaction });
+  });
+  if (avatarKey) await deleteDocument(avatarKey).catch(() => {});
+  await recordAudit(req, { action: `user.deletion.${req.body.decision}`, entityType: 'user', entityId: request.userId, metadata: { requestId: request.id } });
+  return sendSuccess(res, { data: { id: request.id, status: req.body.decision }, message: req.body.decision === 'approved' ? 'Account deactivated and identifying profile fields removed. Registry and audit records are retained where required.' : 'Account deletion request declined.' });
+}));
+
 router.get('/lookup', asyncHandler(async (req, res) => {
   // Exact-email lookup for transfer recipients. Returns only public identity fields.
   const email = String(req.query.email || '').trim().toLowerCase();
@@ -137,7 +253,7 @@ router.get('/lookup', asyncHandler(async (req, res) => {
   return sendSuccess(res, { data: target, message: 'User' });
 }));
 
-router.get('/', authorizeRoles('administrator'), asyncHandler(async (req, res) => {
+router.get('/', authorizeRoles(...ADMIN_ROLES), asyncHandler(async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
   const { count, rows } = await User.findAndCountAll({
@@ -149,17 +265,26 @@ router.get('/', authorizeRoles('administrator'), asyncHandler(async (req, res) =
   return sendSuccess(res, { data: rows, meta: { page, limit, total: count, totalPages: Math.ceil(count / limit) }, message: 'Users' });
 }));
 
-router.patch('/:id/status', authorizeRoles('administrator'), validate(updateUserStatusSchema), asyncHandler(async (req, res) => {
+router.patch('/:id/status', authorizeRoles(...ADMIN_ROLES), validate(updateUserStatusSchema), asyncHandler(async (req, res) => {
   const target = await User.findByPk(req.params.id);
   if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (target.deletedAt && req.body.status === 'active') throw new AppError('A deleted account cannot be reactivated.', 409, 'ACCOUNT_DELETED');
   if (!req.body.status) throw new AppError('status is required', 422, 'VALIDATION_ERROR');
+  if (['administrator', 'system_administrator', 'super_administrator'].includes(target.role)
+    && req.user.role !== 'super_administrator') {
+    throw new AppError('Only a super administrator may change another administrator account status.', 403, 'SUPER_ADMIN_REQUIRED');
+  }
   if (String(target.id) === String(req.user.id) && req.body.status !== 'active') {
     throw new AppError('Administrators cannot deactivate their own account', 403, 'SELF_DEACTIVATION_FORBIDDEN');
   }
+  await ensureAnotherActiveSuperAdministrator(target, 'status', req.body.status);
 
   const previousStatus = target.status;
   target.status = req.body.status;
   await target.save();
+  if (target.status !== 'active') {
+    await RefreshToken.update({ revokedAt: new Date() }, { where: { userId: target.id, revokedAt: null } });
+  }
 
   await recordAudit(req, {
     action: 'user.status.update',
@@ -178,12 +303,18 @@ router.patch('/:id/status', authorizeRoles('administrator'), validate(updateUser
   return sendSuccess(res, { data: { id: target.id, status: target.status }, message: 'User status updated' });
 }));
 
-router.patch('/:id/role', authorizeRoles('administrator'), validate(updateUserRoleSchema), asyncHandler(async (req, res) => {
+router.patch('/:id/role', authorizeRoles(...ADMIN_ROLES), validate(updateUserRoleSchema), asyncHandler(async (req, res) => {
   const target = await User.findByPk(req.params.id);
   if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-  if (String(target.id) === String(req.user.id) || target.role === 'administrator') {
-    throw new AppError('Administrator roles cannot be changed through this action', 403, 'ADMIN_ROLE_PROTECTED');
+  if (String(target.id) === String(req.user.id) || (target.role === 'super_administrator' && req.user.role !== 'super_administrator')
+    || (['administrator', 'system_administrator'].includes(target.role) && req.user.role !== 'super_administrator')) {
+    throw new AppError('Administrator roles cannot be changed through this action.', 403, 'ADMIN_ROLE_PROTECTED');
   }
+  if (['system_administrator', 'super_administrator'].includes(req.body.role) && req.user.role !== 'super_administrator') {
+    throw new AppError('Only a super administrator can appoint system administrators.', 403, 'SUPER_ADMIN_REQUIRED');
+  }
+  if (req.body.role !== 'user' && !PRIVILEGED_ASSIGNMENTS.includes(req.body.role)) throw new AppError('Unsupported account role.', 422, 'INVALID_ROLE');
+  await ensureAnotherActiveSuperAdministrator(target, 'role', req.body.role);
   const previousRole = target.role;
   target.role = req.body.role;
   await target.save();
@@ -191,7 +322,7 @@ router.patch('/:id/role', authorizeRoles('administrator'), validate(updateUserRo
     action: 'user.role.update',
     entityType: 'user',
     entityId: target.id,
-    metadata: { from: previousRole, to: target.role },
+    metadata: { from: previousRole, to: target.role, appointmentReference: req.body.appointmentReference || null },
   });
   if (previousRole !== target.role) {
     await notify(target.id, { type: 'account', title: 'Account role updated', body: `Your account role is now ${target.role}.` });

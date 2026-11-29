@@ -245,6 +245,9 @@ export const api = {
   setupMfa: (password) => request('/auth/mfa/setup', { method: 'POST', body: { password }, auth: true }),
   enableMfa: (code) => request('/auth/mfa/enable', { method: 'POST', body: { code }, auth: true }),
   logout: (refreshToken) => request('/auth/logout', { method: 'POST', body: { refreshToken } }),
+  listSessions: () => request('/auth/sessions', { auth: true }),
+  revokeSession: (sessionId) => request(`/auth/sessions/${sessionId}`, { method: 'DELETE', auth: true }),
+  revokeOtherSessions: () => request('/auth/sessions/revoke-others', { method: 'POST', auth: true }),
   me: () => request('/auth/me', { auth: true }),
   updateProfile: (input) => request('/users/me', { method: 'PATCH', body: input, auth: true }),
   uploadProfileAvatar: async (file) => {
@@ -265,12 +268,17 @@ export const api = {
   getAccountModeApproval: (token) => request('/account-mode/approval/inspect', { method: 'POST', body: { token } }),
   approveAccountMode: (token) => request('/account-mode/approval', { method: 'POST', body: { token } }),
   changePassword: (input) => request('/users/me/password', { method: 'PATCH', body: input, auth: true }),
+  accountDeletionRequest: () => request('/users/me/deletion-request', { auth: true }),
+  requestAccountDeletion: (reason) => request('/users/me/deletion-request', { method: 'POST', body: { reason }, auth: true }),
+  cancelAccountDeletionRequest: () => request('/users/me/deletion-request/cancel', { method: 'POST', auth: true }),
   lookupUser: (email) => request('/users/lookup', { query: { email }, auth: true }),
 
   // Users (administrator)
   listUsers: (query) => request('/users', { query, auth: true }),
   updateUserStatus: (id, status) => request(`/users/${id}/status`, { method: 'PATCH', body: { status }, auth: true }),
-  updateUserRole: (id, role) => request(`/users/${id}/role`, { method: 'PATCH', body: { role }, auth: true }),
+  updateUserRole: (id, input) => request(`/users/${id}/role`, { method: 'PATCH', body: typeof input === 'string' ? { role: input } : input, auth: true }),
+  listAccountDeletionRequests: () => request('/users/account-deletion-requests', { auth: true }),
+  reviewAccountDeletionRequest: (id, input) => request(`/users/account-deletion-requests/${id}/review`, { method: 'POST', body: input, auth: true }),
 
   // Land registry
   searchParcel: (parcelNumber) => request('/parcels/search', { query: { q: parcelNumber }, auth: true }),

@@ -2,9 +2,13 @@ import { AppError } from '../utils/responseHandler.js';
 
 // Roles are deliberately assigned by trusted administrators, never by public registration.
 export const ROLE_PERMISSIONS = Object.freeze({
-  landowner: ['profile:read', 'profile:update', 'land:read:own', 'registration:create', 'registration:read:own', 'transfer:create', 'transfer:read:own', 'document:create', 'document:read:own'],
+  user: ['profile:read', 'profile:update', 'land:read:own', 'registration:create', 'registration:read:own', 'transfer:create', 'transfer:read:own', 'document:create', 'document:read:own'],
   registrar: ['profile:read', 'land:read', 'land:create', 'land:update', 'registration:read', 'registration:review', 'transfer:read', 'transfer:review', 'document:read', 'document:verify'],
+  surveyor: ['profile:read', 'land:read', 'document:read', 'survey:review'],
+  land_control_board_member: ['profile:read', 'land:read', 'board:review'],
   administrator: ['*'],
+  system_administrator: ['*'],
+  super_administrator: ['*'],
   investigator: ['profile:read', 'land:read', 'investigation:read', 'investigation:update', 'document:read:case'],
   auditor: ['profile:read', 'audit:read', 'land:read', 'registration:read', 'transfer:read'],
 });

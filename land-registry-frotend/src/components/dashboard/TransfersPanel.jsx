@@ -16,9 +16,9 @@ export default function TransfersPanel({ user }) {
   const [notice, setNotice] = useState(null);
   const [review, setReview] = useState(null);
 
-  const canCreate = user?.role === 'administrator'
-    || (user?.role === 'landowner' && ['seller', 'buyer_seller'].includes(user?.accountType));
-  const canReview = ['registrar', 'administrator'].includes(user?.role);
+  const canCreate = ['administrator', 'system_administrator', 'super_administrator'].includes(user?.role)
+    || (user?.role === 'user' && ['seller', 'buyer_seller', 'investor'].includes(user?.accountType));
+  const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
 
   const transfersResource = useResource(
     () => api.listTransfers(),

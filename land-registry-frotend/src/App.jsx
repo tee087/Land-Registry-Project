@@ -12,10 +12,10 @@ import { Notice } from './components/ui.jsx';
 import AccountModeApprovalPage from './components/AccountModeApprovalPage.jsx';
 
 function accountModeLabel(user) {
-  if (user?.role !== 'landowner') {
-    return ({ registrar: 'Registry reviewer', administrator: 'Administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+  if (user?.role !== 'user') {
+    return ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
   }
-  return ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller' }[user?.accountType] || 'Property account');
+  return ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor' }[user?.accountType] || 'Property account');
 }
 
 export default function App() {
@@ -131,9 +131,9 @@ export default function App() {
       }
     : { id: null, coordinates: '—', registryStatus: 'NO GEOREFERENCED PARCELS', area: '—', county: '—', block: '—', isClean: true };
 
-  const canFreeze = ['registrar', 'administrator'].includes(user?.role);
-  const canViewInvestigations = user?.role === 'administrator';
-  const canVerifyChain = ['registrar', 'administrator', 'auditor'].includes(user?.role);
+  const canFreeze = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canViewInvestigations = ['administrator', 'system_administrator', 'super_administrator', 'investigator'].includes(user?.role);
+  const canVerifyChain = ['registrar', 'administrator', 'system_administrator', 'super_administrator', 'auditor'].includes(user?.role);
   const forensicProperties = gisParcels.map((parcel) => ({
     id: parcel.parcelNumber,
     parcelId: parcel.id,
@@ -238,7 +238,7 @@ export default function App() {
       setSelectedGISId((previous) =>
         rows.some((row) => row.id === previous) ? previous : rows.find((row) => row.latitude != null)?.id ?? rows[0]?.id ?? null
       );
-      if (['investigator', 'administrator'].includes(user.role)) {
+      if (['investigator', 'administrator', 'system_administrator', 'super_administrator'].includes(user.role)) {
         const evidence = await api.listEvidence().catch(() => ({ data: [] }));
         setEvidenceList(evidence.data || []);
       }
@@ -390,7 +390,7 @@ export default function App() {
               <>
                 {[
                   { tab: 'dashboard', label: 'Workspace', icon: LayoutDashboard },
-                  { tab: 'search', label: user.role === 'landowner' && user.accountType === 'buyer' ? 'Land search' : 'Registry search', icon: Search },
+                  { tab: 'search', label: user.role === 'user' && ['buyer', 'buyer_seller', 'investor'].includes(user.accountType) ? 'Land search' : 'Registry search', icon: Search },
                   { tab: 'gis', label: 'GIS map', icon: MapPinned },
                   { tab: 'services', label: 'Services', icon: Landmark },
                   { tab: 'about', label: 'About Us', icon: Info },
@@ -934,7 +934,7 @@ export default function App() {
                 <p style={{ color: '#cbd5e1', maxWidth: '550px', margin: '0 auto 2rem auto', fontSize: '1.05rem', lineHeight: '1.6' }}>
                   {user
                     ? 'The investigation workspace is available to administrators only. Your current role does not include these permissions.'
-                    : 'Sign in to access the investigation workspace. Access is restricted to administrators; public registration creates a landowner account only.'}
+                    : 'Sign in to access the investigation workspace. Access is restricted to appointed staff; public registration creates a standard buyer/seller account only.'}
                 </p>
                 {!user && (
                   <button 
@@ -1039,7 +1039,7 @@ export default function App() {
                   </table>
                 </div>
 
-                {['investigator', 'administrator'].includes(user?.role) && (
+                {['investigator', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role) && (
                   <div style={{ marginTop: '1.5rem', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(20px)', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '16px', padding: '1.75rem', boxShadow: '0 0 35px rgba(0,0,0,0.6)' }}>
                     <h3 style={{ margin: '0 0 1rem 0', color: '#38bdf8' }}>Evidence Custody Register</h3>
                     {evidenceList.length === 0 ? (

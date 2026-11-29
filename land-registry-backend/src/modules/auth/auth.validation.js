@@ -8,12 +8,12 @@ export const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(190).transform((v) => v.toLowerCase()),
   phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/),
-  accountType: z.enum(['buyer', 'seller', 'buyer_seller']),
+  accountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor']),
   captchaToken: z.string().min(1).max(2048).optional(),
   password,
 }).strict();
 export const loginSchema = z.object({ email: z.string().trim().email().transform((v) => v.toLowerCase()), password: z.string().min(1).max(128), mfaCode: z.string().regex(/^\d{6}$/).optional(), captchaToken: z.string().min(1).max(2048).optional(), rememberMe: z.boolean().optional() }).strict();
-export const googleAuthSchema = z.object({ credential: z.string().min(20).max(8192), accountType: z.enum(['buyer', 'seller', 'buyer_seller']).optional(), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional(), captchaToken: z.string().min(1).max(2048).optional(), rememberMe: z.boolean().optional() }).strict();
+export const googleAuthSchema = z.object({ credential: z.string().min(20).max(8192), accountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor']).optional(), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional(), captchaToken: z.string().min(1).max(2048).optional(), rememberMe: z.boolean().optional() }).strict();
 export const mfaSetupSchema = z.object({ password: z.string().min(1).max(128) }).strict();
 export const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
 export const refreshSchema = z.object({ refreshToken: z.string().min(40).max(200) }).strict();
@@ -33,7 +33,19 @@ export const updateProfileSchema = z.object({
   walletAddress: z.string().trim().regex(/^0x[a-fA-F0-9]{40}$/, 'walletAddress must be a 0x-prefixed 20-byte address').nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
 export const updateUserStatusSchema = z.object({ status: z.enum(['active','suspended','disabled']) }).strict();
-export const updateUserRoleSchema = z.object({ role: z.enum(['landowner', 'registrar', 'investigator', 'auditor']) }).strict();
+export const updateUserRoleSchema = z.object({
+  role: z.enum(['user', 'registrar', 'surveyor', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator']),
+  appointmentReference: z.string().trim().min(3).max(160).optional(),
+}).strict().refine((value) => value.role === 'user' || Boolean(value.appointmentReference), {
+  message: 'An appointment, invitation, or verification reference is required for privileged roles',
+  path: ['appointmentReference'],
+});
+export const sessionIdSchema = z.object({ sessionId: z.string().uuid() }).strict();
+export const accountDeletionRequestSchema = z.object({ reason: z.string().trim().max(500).optional() }).strict();
+export const accountDeletionReviewSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  reviewNotes: z.string().trim().min(3).max(500),
+}).strict();
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required').max(128),
   newPassword: password,

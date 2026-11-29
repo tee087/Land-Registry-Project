@@ -9,13 +9,13 @@ pragma solidity ^0.8.24;
  *   This contract does NOT determine, grant, transfer, or declare legal
  *   ownership of land. Legal ownership is established exclusively by the
  *   authorized land registration process running off-chain (backend +
- *   MariaDB). This contract merely records approved registry events:
+ *   PostgreSQL). This contract merely records approved registry events:
  *   a parcel reference, an opaque registry record reference, a document
  *   digest, and an event type. It provides tamper-evident history,
  *   document integrity verification, and audit trails.
  *
  *   Only opaque references and cryptographic document hashes are stored
- *   on-chain. Personal data remains in MySQL. No wallet address is ever
+ *   on-chain. Personal data remains in PostgreSQL. No wallet address is ever
  *   used to establish land ownership.
  */
 contract LandRegistry {

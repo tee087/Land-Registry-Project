@@ -15,8 +15,8 @@ export default function RegistrationsPanel({ user }) {
   const [actionError, setActionError] = useState(null);
   const [review, setReview] = useState(null);
 
-  const canCreate = ['landowner', 'administrator'].includes(user?.role);
-  const canReview = ['registrar', 'administrator'].includes(user?.role);
+  const canCreate = ['user', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
 
   const { data, loading, error, reload } = useResource(
     () => api.listRegistrations(),

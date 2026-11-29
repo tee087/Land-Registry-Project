@@ -13,16 +13,16 @@ async function main() {
     throw new Error('Admin password must be at least 10 characters and include uppercase, lowercase and a number.');
   }
   await sequelize.authenticate();
-  const existingAdmin = await User.unscoped().findOne({ where: { role: 'administrator' } });
-  if (existingAdmin) throw new Error('An administrator already exists. Refusing to create another bootstrap administrator.');
+  const existingAdmin = await User.unscoped().findOne({ where: { role: ['administrator', 'system_administrator', 'super_administrator'] } });
+  if (existingAdmin) throw new Error('A system or super administrator already exists. Refusing to create another bootstrap administrator.');
   const existingEmail = await User.unscoped().findOne({ where: { email: ADMIN_EMAIL.trim().toLowerCase() } });
   if (existingEmail) throw new Error('That email address is already registered.');
   const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, env.auth.bcryptRounds);
-  const admin = await User.create({ fullName: ADMIN_NAME.trim(), email: ADMIN_EMAIL.trim().toLowerCase(), passwordHash, role: 'administrator', status: env.email.required ? 'pending' : 'active' });
+  const admin = await User.create({ fullName: ADMIN_NAME.trim(), email: ADMIN_EMAIL.trim().toLowerCase(), passwordHash, role: 'super_administrator', status: env.email.required ? 'pending' : 'active' });
   if (env.email.required && !(await issueAuthLink(admin, 'email_verification'))) {
-    throw new Error('Administrator created pending verification, but email was not sent. Fix SMTP and request a verification resend.');
+    throw new Error('Super administrator created pending verification, but email was not sent. Check email configuration and request a verification resend.');
   }
-  console.log(`Administrator created: ${admin.email} (id ${admin.id}). Remove ADMIN_PASSWORD from your shell environment now.`);
+  console.log(`Super administrator created: ${admin.email} (id ${admin.id}). Remove ADMIN_PASSWORD from your shell environment now.`);
 }
 
 main().catch((error) => {

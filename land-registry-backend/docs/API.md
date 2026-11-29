@@ -29,17 +29,20 @@ Error:
 
 | Method | Path | Access |
 |---|---|---|
-| POST | `/auth/register` | Public; always creates `landowner`; rate limited |
+| POST | `/auth/register` | Public; always creates a standard `user`; buyer/seller mode is not an authorization role; rate limited |
 | POST | `/auth/login` | Public; email verification required in production; privileged roles use TOTP MFA |
 | POST | `/auth/verify-email` | Public; consumes one-time verification token |
 | POST | `/auth/email-verification/request` | Public; generic resend response; rate limited |
 | POST | `/auth/password-reset/request` | Public; generic response; rate limited |
 | POST | `/auth/password-reset/confirm` | Public; one-time token; revokes refresh sessions |
-| POST | `/auth/mfa/setup` | Authenticated privileged account; password recheck |
-| POST | `/auth/mfa/enable` | Authenticated privileged account; verifies six-digit TOTP |
+| POST | `/auth/mfa/setup` | Authenticated account; password recheck |
+| POST | `/auth/mfa/enable` | Authenticated account; verifies six-digit TOTP |
 | POST | `/auth/refresh` | Public; rotates refresh token; rate limited |
 | POST | `/auth/logout` | Public; revokes supplied refresh token |
 | GET | `/auth/me` | Authenticated |
+| GET | `/auth/sessions` | Authenticated; lists the account's active sessions |
+| DELETE | `/auth/sessions/:sessionId` | Authenticated; revokes one of the account's sessions |
+| POST | `/auth/sessions/revoke-others` | Authenticated; revokes all sessions except the current one |
 
 Registration body:
 
@@ -47,7 +50,7 @@ Registration body:
 { "fullName": "Jane Doe", "email": "jane@example.test", "phone": "+254700000000", "password": "StrongPass123" }
 ```
 
-Phone is optional. Password requires at least 10 characters with uppercase,
+Phone is required. `accountType` must be `buyer`, `seller`, `buyer_seller` (`Both`), or `investor`. Property investors can use buyer and seller actions while retaining the ordinary `user` role. Public registration cannot set a privileged role. Password requires at least 10 characters with uppercase,
 lowercase and a number. Login body: `{ "email", "password", "mfaCode?" }`.
 Refresh/logout body: `{ "refreshToken": "..." }`.
 
@@ -57,26 +60,43 @@ Refresh/logout body: `{ "refreshToken": "..." }`.
 |---|---|---|
 | GET | `/users/me` | Authenticated |
 | PATCH | `/users/me` | Authenticated; `fullName`, `phone`, `walletAddress`; audited |
+| PUT | `/users/me/avatar` | Authenticated; JPEG, PNG, or WebP profile image up to 512 KB |
+| GET | `/users/me/avatar` | Authenticated; private profile image |
+| DELETE | `/users/me/avatar` | Authenticated; removes own profile image |
+| PATCH | `/users/me/password` | Authenticated; requires current password and revokes refresh sessions |
+| POST | `/auth/password-reset/request-me` | Authenticated; sends an account recovery email |
+| GET | `/users/me/deletion-request` | Authenticated; returns latest deletion request |
+| POST | `/users/me/deletion-request` | Authenticated; requests reviewed account deletion |
+| POST | `/users/me/deletion-request/cancel` | Authenticated; cancels a pending request |
 | GET | `/users/lookup?email=jane@example.test` | Authenticated; exact-email lookup of an active user for transfer recipients |
 | GET | `/users?page=1&limit=20` | Administrator; includes `walletAddress` |
 | PATCH | `/users/:id/status` | Administrator; `active`, `suspended` or `disabled`; audited and notifies the user |
+| PATCH | `/users/:id/role` | Administrator; privileged roles require an appointment/invitation/verification reference; system-admin appointments require a super administrator |
+| GET | `/users/account-deletion-requests` | Administrator; lists pending requests |
+| POST | `/users/account-deletion-requests/:id/review` | Administrator; approves or declines with a review note |
 
-Role assignment is not exposed through the API. Administrators cannot deactivate
-their own account. Profile and status changes are written to the audit trail; status
-changes also create an in-app notification for the affected account.
+Account deletion approval deactivates the account and replaces direct identifiers; registry and audit references are retained when required. It does not hard-delete legally relevant land records. Administrators cannot deactivate their own account or change administrator account status; only a super administrator can manage administrator accounts. Profile, role, and status changes are audited, and status changes notify the affected account.
 
 ## Roles
 
 | Role | Main permissions |
 |---|---|
-| `landowner` | own profile, `registration:create`, `transfer:create`, `document:create`, own reads |
-| `registrar` | `land:read/create/update`, `registration:read/review`, `transfer:read/review`, `document:read/verify` |
-| `administrator` | `*` (all endpoints) |
-| `investigator` | `land:read`, `investigation:read/update`, `document:read:case` |
-| `auditor` | `audit:read`, `land:read`, `registration:read`, `transfer:read` |
+| `user` | standard account; own profile, `registration:create`, `transfer:create`, `document:create`, own reads; account mode controls buyer/seller actions |
+| `registrar` | appointed role; `land:read/create/update`, `registration:read/review`, `transfer:read/review`, `document:read/verify` |
+| `surveyor` | appointed role; `land:read`, `document:read`, `survey:review` |
+| `land_control_board_member` | appointed/verified role; `land:read`, `board:review` |
+| `system_administrator` | authorized appointment; `*` (all endpoints except super-admin-only operations) |
+| `super_administrator` | highest system role; `*`, including system administrator appointments |
+| `investigator` | authorized role; `land:read`, `investigation:read/update`, `document:read:case` |
+| `auditor` | authorized role; `audit:read`, `land:read`, `registration:read`, `transfer:read` |
 
-The permission map is centralized in `src/middleware/authorize.js`. Routes also apply
-resource-level checks (for example, parcel ownership).
+Public signup always assigns `user`; no public input can assign professional or
+administrator roles. An administrator records the appointment/invitation/verification
+reference after manually verifying the authority. Role metadata alone does not
+constitute proof of statutory appointment. Privileged users must enroll in TOTP MFA
+before using protected routes in production. The permission map is centralized in
+`src/middleware/authorize.js`. Routes also apply resource-level checks (for example,
+parcel ownership).
 
 ## Parcels
 
@@ -111,7 +131,7 @@ PATCH accepts `county`, `block`, `location`, `areaHectares`, `latitude`, `longit
 
 | Method | Path | Access |
 |---|---|---|
-| POST | `/registrations` | `registration:create` (landowner) |
+| POST | `/registrations` | `registration:create` (standard user) |
 | GET | `/registrations?status=` | Authenticated; users without `registration:read` see only their own |
 | GET | `/registrations/:id` | Applicant or `registration:read` |
 | POST | `/registrations/:id/review` | `registration:review` (registrar/administrator) |

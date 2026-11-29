@@ -30,7 +30,7 @@ Remaining production work:
 - Full joint-ownership rules (the schema records `share_percent`, but workflows
   currently grant/settle 100% ownership).
 - GIS/spatial queries; latitude and longitude are stored but not spatially indexed.
-- Production SMTP and shared Redis credentials/configuration, plus operational alerting.
+- Production Resend API and shared Redis credentials/configuration, plus operational alerting.
 - Automated frontend tests and comprehensive auth/domain test coverage.
 - Blockchain backfill, reorg handling and an automated reconciliation job.
 
@@ -149,7 +149,8 @@ operational requirements for live registry data are listed in
 
 ### Creating the first administrator
 
-Public registration always creates a `landowner`. Bootstrap the first administrator
+Public registration always creates a standard `user` account. The buyer/seller account
+mode is independent of system permissions. Bootstrap the first super administrator
 from a trusted terminal after migrations:
 
 ```bash
@@ -159,7 +160,8 @@ ADMIN_PASSWORD="Use-A-Unique-Strong-Password1" \
 npm run admin:create
 ```
 
-The script refuses to create a second administrator once one exists. Remove the
+The script refuses to create another bootstrap administrator once a system or super
+administrator exists. Remove the
 password from your shell environment afterwards.
 
 ## 7. Run tests
@@ -196,9 +198,9 @@ See [`docs/API.md`](docs/API.md) for request/response details.
 
 The permission map lives in `src/middleware/authorize.js`.
 
-- `landowner`: own profile, registration creation, own transfers, own parcels/documents.
+- `user`: standard profile, registration requests, ownership-based parcel access, and buyer/seller actions from account mode.
 - `registrar`: land administration, registration/transfer review, document access.
-- `administrator`: full access (`*`).
+- `system_administrator` and `super_administrator`: full access (`*`); super administrators manage system administrators.
 - `investigator`: read land records, evidence and case documents.
 - `auditor`: read audit logs and land/registration/transfer records.
 
@@ -260,11 +262,11 @@ secrets. Use Neon’s **pooled** connection string for `DATABASE_URL`; migration
 `DATABASE_URL_UNPOOLED` and should be run manually from the backend directory with
 `npm run db:migrate` before deploying schema changes.
 
-The production configuration requires Redis, SMTP, MFA encryption, and private
-S3-compatible document storage settings. Render Free blocks outbound SMTP on ports
-25, 465, and 587, so configure an SMTP provider that supports port 2525. Document
-uploads must use S3-compatible storage because Render Free has an ephemeral local
-filesystem. The Free Web Service can spin down while idle; blockchain worker and
+The production configuration requires Redis, Resend API credentials, MFA encryption,
+and private S3-compatible document storage settings. Email is sent through Resend's
+HTTPS API, so the deployment does not depend on outbound SMTP ports. Document uploads
+must use S3-compatible storage because Render Free has an ephemeral local filesystem.
+The Free Web Service can spin down while idle; blockchain worker and
 listener processes are not started by the API service and need a paid Background
 Worker service to run continuously. If the frontend is hosted separately on Vercel,
 set its `VITE_API_BASE_URL` to `https://<render-service>.onrender.com/api` and set

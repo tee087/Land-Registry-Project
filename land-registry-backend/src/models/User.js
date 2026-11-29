@@ -11,11 +11,13 @@ const User = sequelize.define('User', {
   avatarMimeType: { type: DataTypes.STRING(40), allowNull: true, field: 'avatar_mime_type' },
   walletAddress: { type: DataTypes.STRING(42), allowNull: true, unique: true, field: 'wallet_address' },
   passwordHash: { type: DataTypes.STRING(255), allowNull: false, field: 'password_hash' },
-  role: { type: DataTypes.ENUM('landowner', 'registrar', 'administrator', 'investigator', 'auditor'), allowNull: false, defaultValue: 'landowner' },
+  // Legacy database enum values are migrated to these roles; they are not assignable by the app.
+  role: { type: DataTypes.ENUM('user', 'registrar', 'surveyor', 'land_control_board_member', 'system_administrator', 'super_administrator', 'investigator', 'auditor'), allowNull: false, defaultValue: 'user' },
   status: { type: DataTypes.ENUM('pending', 'active', 'suspended', 'disabled'), allowNull: false, defaultValue: 'active' },
   emailVerifiedAt: { type: DataTypes.DATE, allowNull: true, field: 'email_verified_at' },
   mfaSecretEncrypted: { type: DataTypes.TEXT, allowNull: true, field: 'mfa_secret_encrypted' },
   mfaEnabledAt: { type: DataTypes.DATE, allowNull: true, field: 'mfa_enabled_at' },
+  deletedAt: { type: DataTypes.DATE, allowNull: true, field: 'deleted_at' },
   lastLoginAt: { type: DataTypes.DATE, allowNull: true, field: 'last_login_at' },
 }, { tableName: 'users', defaultScope: { attributes: { exclude: ['passwordHash'] } }, scopes: { withPassword: { attributes: { include: ['passwordHash'] } } } });
 

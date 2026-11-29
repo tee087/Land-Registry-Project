@@ -358,6 +358,7 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
                 <option value="buyer">Buyer</option>
                 <option value="seller">Seller</option>
                 <option value="buyer_seller">Buyer and seller</option>
+                <option value="investor">Property investor</option>
               </select>
             </div>
           )}

@@ -13,7 +13,7 @@ import { AppError } from '../../utils/responseHandler.js';
 import { verifyHuman } from '../../services/human-verification.service.js';
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const privilegedRoles = new Set(['registrar', 'administrator', 'investigator', 'auditor']);
+const privilegedRoles = new Set(['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'investigator', 'auditor']);
 const googleClient = env.googleClientId ? new OAuth2Client(env.googleClientId) : null;
 function encryptionKey() { return Buffer.from(env.mfaEncryptionKey || '', 'hex'); }
 function encryptSecret(secret) {
@@ -27,16 +27,16 @@ function decryptSecret(value) {
   return Buffer.concat([decipher.update(Buffer.from(data, 'hex')), decipher.final()]).toString('utf8');
 }
 const publicUser = (user) => ({ id: user.id, fullName: user.fullName, email: user.email, phone: user.phone, accountType: user.accountType, hasAvatar: Boolean(user.avatarKey), walletAddress: user.walletAddress ?? null, role: user.role, status: user.status, emailVerifiedAt: user.emailVerifiedAt, mfaEnabled: Boolean(user.mfaEnabledAt), createdAt: user.createdAt, lastLoginAt: user.lastLoginAt });
-function accessToken(user) {
-  return jwt.sign({ role: user.role }, env.auth.accessSecret, { subject: String(user.id), expiresIn: env.auth.accessTtl, issuer: 'land-registry-api', audience: 'land-registry-client' });
+function accessToken(user, sessionId) {
+  return jwt.sign({ role: user.role, sid: sessionId }, env.auth.accessSecret, { subject: String(user.id), expiresIn: env.auth.accessTtl, issuer: 'land-registry-api', audience: 'land-registry-client' });
 }
-async function issueRefreshToken(user, transaction, ttlDays = env.auth.refreshTtlDays) {
+async function issueRefreshToken(user, transaction, ttlDays = env.auth.refreshTtlDays, sessionId = crypto.randomUUID(), userAgent = null) {
   const token = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + ttlDays * 86400000);
-  await RefreshToken.create({ userId: user.id, tokenHash: hashToken(token), expiresAt }, { transaction });
-  return token;
+  await RefreshToken.create({ userId: user.id, tokenHash: hashToken(token), sessionId, userAgent, expiresAt }, { transaction });
+  return { token, sessionId };
 }
-export async function register(input) {
+export async function register(input, sessionMetadata = {}) {
   await verifyHuman(input.captchaToken, 'register');
   const existing = await User.findOne({ where: { email: input.email } });
   if (existing) {
@@ -46,15 +46,15 @@ export async function register(input) {
     return { accepted: true, verificationRequired: env.email.required, emailSent };
   }
   const passwordHash = await bcrypt.hash(input.password, env.auth.bcryptRounds);
-  const user = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, accountType: input.accountType, passwordHash, role: 'landowner', status: env.email.required ? 'pending' : 'active' });
+  const user = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, accountType: input.accountType, passwordHash, role: 'user', status: env.email.required ? 'pending' : 'active' });
   if (env.email.required) {
     const emailSent = await issueAuthLink(user, 'email_verification', { awaitDelivery: true });
     return { user: publicUser(user), verificationRequired: true, emailSent };
   }
-  const refreshToken = await issueRefreshToken(user);
-  return { user: publicUser(user), accessToken: accessToken(user), refreshToken, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
+  const session = await issueRefreshToken(user, undefined, env.auth.refreshTtlDays, undefined, sessionMetadata.userAgent);
+  return { user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
 }
-export async function login(input) {
+export async function login(input, sessionMetadata = {}) {
   await verifyHuman(input.captchaToken, 'login');
   const user = await User.unscoped().findOne({ where: { email: input.email }, attributes: ['id', 'fullName', 'email', 'phone', 'accountType', 'avatarKey', 'avatarMimeType', 'walletAddress', 'passwordHash', 'role', 'status', 'emailVerifiedAt', 'mfaSecretEncrypted', 'mfaEnabledAt', 'lastLoginAt', 'createdAt', 'updatedAt'] });
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
@@ -66,11 +66,11 @@ export async function login(input) {
   }
   user.lastLoginAt = new Date();
   await user.save();
-  const refreshToken = await issueRefreshToken(user, undefined, input.rememberMe ? 30 : 1);
-  return { user: publicUser(user), accessToken: accessToken(user), refreshToken, tokenType: 'Bearer', expiresIn: env.auth.accessTtl, mfaEnrollmentRequired: env.isProduction && privilegedRoles.has(user.role) && !user.mfaEnabledAt };
+  const session = await issueRefreshToken(user, undefined, input.rememberMe ? 30 : 1, undefined, sessionMetadata.userAgent);
+  return { user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl, mfaEnrollmentRequired: env.isProduction && privilegedRoles.has(user.role) && !user.mfaEnabledAt };
 }
 
-export async function googleAuth(input) {
+export async function googleAuth(input, sessionMetadata = {}) {
   await verifyHuman(input.captchaToken, input.accountType ? 'register' : 'login');
   if (!googleClient) throw new AppError('Google sign-in is not configured yet.', 503, 'GOOGLE_AUTH_UNAVAILABLE');
   let ticket;
@@ -95,7 +95,7 @@ export async function googleAuth(input) {
       phone: input.phone || null,
       accountType: input.accountType,
       passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), env.auth.bcryptRounds),
-      role: 'landowner', status: 'active', emailVerifiedAt: new Date(),
+      role: 'user', status: 'active', emailVerifiedAt: new Date(),
     });
   } else {
     if (user.status !== 'active') throw new AppError('Your account is not active. Contact support.', 403, 'ACCOUNT_NOT_ACTIVE');
@@ -108,8 +108,8 @@ export async function googleAuth(input) {
 
   user.lastLoginAt = new Date();
   await user.save();
-  const refreshToken = await issueRefreshToken(user, undefined, input.rememberMe ? 30 : 1);
-  return { user: publicUser(user), accessToken: accessToken(user), refreshToken, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
+  const session = await issueRefreshToken(user, undefined, input.rememberMe ? 30 : 1, undefined, sessionMetadata.userAgent);
+  return { user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
 }
 export async function setupMfa(userId, password) {
   const user = await User.unscoped().findByPk(userId, { attributes: ['id','email','passwordHash','role','mfaSecretEncrypted','mfaEnabledAt'] });
@@ -177,7 +177,7 @@ export async function verifyEmail(rawToken) {
     return { verified: true };
   });
 }
-export async function verifyEmailCode(rawEmail, code) {
+export async function verifyEmailCode(rawEmail, code, sessionMetadata = {}) {
   return User.sequelize.transaction(async (transaction) => {
     const user = await User.unscoped().findOne({
       where: { email: rawEmail.toLowerCase() },
@@ -209,8 +209,8 @@ export async function verifyEmailCode(rawEmail, code) {
     user.emailVerifiedAt = new Date();
     user.status = 'active';
     await user.save({ transaction });
-    const refreshToken = await issueRefreshToken(user, transaction);
-    return { verified: true, user: publicUser(user), accessToken: accessToken(user), refreshToken, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
+    const session = await issueRefreshToken(user, transaction, undefined, undefined, sessionMetadata.userAgent);
+    return { verified: true, user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
   });
 }
 
@@ -259,14 +259,48 @@ export async function refresh(rawToken) {
     }
     if (record.expiresAt <= new Date()) throw new AppError('Refresh token is invalid or expired', 401, 'INVALID_REFRESH_TOKEN');
     const user = await User.findByPk(record.userId, { transaction });
-    if (!user || user.status !== 'active') throw new AppError('Account is unavailable', 401, 'ACCOUNT_UNAVAILABLE');
+    if (!user || user.status !== 'active' || user.deletedAt) throw new AppError('Account is unavailable', 401, 'ACCOUNT_UNAVAILABLE');
     record.revokedAt = new Date();
     await record.save({ transaction });
     // Opportunistic cleanup so expired rows do not accumulate forever.
     await RefreshToken.destroy({ where: { userId: user.id, expiresAt: { [Op.lt]: new Date() } }, transaction });
-    const nextRefresh = await issueRefreshToken(user, transaction);
-    return { user: publicUser(user), accessToken: accessToken(user), refreshToken: nextRefresh, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
+    const nextSession = await issueRefreshToken(user, transaction, undefined, record.sessionId, record.userAgent);
+    return { user: publicUser(user), accessToken: accessToken(user, record.sessionId), refreshToken: nextSession.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
   });
+}
+
+export async function listSessions(userId, currentSessionId) {
+  const rows = await RefreshToken.findAll({
+    where: { userId, revokedAt: null, expiresAt: { [Op.gt]: new Date() } },
+    attributes: ['sessionId', 'userAgent', 'createdAt', 'expiresAt'],
+    order: [['createdAt', 'DESC']],
+  });
+  const uniqueSessions = new Map();
+  for (const row of rows) {
+    if (!uniqueSessions.has(row.sessionId)) uniqueSessions.set(row.sessionId, {
+      id: row.sessionId,
+      device: row.userAgent || 'Unknown device',
+      signedInAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      current: Boolean(currentSessionId && row.sessionId === currentSessionId),
+    });
+  }
+  return [...uniqueSessions.values()];
+}
+
+export async function revokeSession(userId, sessionId) {
+  const [revoked] = await RefreshToken.update({ revokedAt: new Date() }, {
+    where: { userId, sessionId, revokedAt: null },
+  });
+  if (!revoked) throw new AppError('That session is already signed out or unavailable.', 404, 'SESSION_NOT_FOUND');
+  return { revoked: true };
+}
+
+export async function revokeOtherSessions(userId, currentSessionId) {
+  const where = { userId, revokedAt: null, expiresAt: { [Op.gt]: new Date() } };
+  if (currentSessionId) where.sessionId = { [Op.ne]: currentSessionId };
+  const [revoked] = await RefreshToken.update({ revokedAt: new Date() }, { where });
+  return { revokedSessions: revoked };
 }
 export async function logout(rawToken) {
   if (!rawToken) return;

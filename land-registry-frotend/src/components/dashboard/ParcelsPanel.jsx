@@ -27,7 +27,7 @@ export default function ParcelsPanel({ user }) {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const canManage = ['registrar', 'administrator'].includes(user?.role);
+  const canManage = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
   const { data, loading, error, reload } = useResource(
     () => api.listParcels({ limit: 100 }),
     `${user?.id}:${version}`,

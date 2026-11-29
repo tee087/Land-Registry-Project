@@ -34,18 +34,13 @@ async function main() {
     }
   };
 
-  contract.on('ParcelRegistered', (parcelKey, parcelNumber, owner, documentHash, event) => {
-    console.log(`[blockchain-listener] ParcelRegistered ${parcelNumber} owner=${owner} hash=${documentHash}`);
+  contract.on('RegistryEventRecorded', (parcelReference, registryRecordReference, eventType, documentHash, recordedAt, event) => {
+    console.log(`[blockchain-listener] RegistryEventRecorded ${parcelReference} ref=${registryRecordReference} type=${eventType} hash=${documentHash} at=${recordedAt}`);
     markConfirmed(event?.log);
   });
 
-  contract.on('OwnershipTransferred', (parcelKey, from, to, documentHash, event) => {
-    console.log(`[blockchain-listener] OwnershipTransferred ${parcelKey} from=${from} to=${to}`);
-    markConfirmed(event?.log);
-  });
-
-  contract.on('ParcelStatusChanged', (parcelKey, status, event) => {
-    console.log(`[blockchain-listener] ParcelStatusChanged ${parcelKey} status=${status}`);
+  contract.on('ParcelStatusChanged', (parcelReference, status, recordedAt, event) => {
+    console.log(`[blockchain-listener] ParcelStatusChanged ${parcelReference} status=${status} at=${recordedAt}`);
     markConfirmed(event?.log);
   });
 

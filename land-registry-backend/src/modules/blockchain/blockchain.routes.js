@@ -19,7 +19,7 @@ router.use('/blockchain', authenticate);
 
 router.get(
   '/blockchain/status',
-  authorizeRoles('administrator'),
+  authorizeRoles('administrator', 'system_administrator', 'super_administrator'),
   asyncHandler(async (req, res) => {
     const rows = await BlockchainTransaction.findAll({
       attributes: ['status'],
@@ -51,7 +51,7 @@ router.get(
 
 router.get(
   '/blockchain/transactions',
-  authorizeRoles('administrator'),
+  authorizeRoles('administrator', 'system_administrator', 'super_administrator'),
   asyncHandler(async (req, res) => {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
@@ -71,7 +71,7 @@ router.get(
 
 router.get(
   '/blockchain/transactions/:id',
-  authorizeRoles('administrator'),
+  authorizeRoles('administrator', 'system_administrator', 'super_administrator'),
   asyncHandler(async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) throw new AppError('Invalid transaction id', 422, 'VALIDATION_ERROR');
@@ -83,7 +83,7 @@ router.get(
 
 router.post(
   '/blockchain/transactions/:id/retry',
-  authorizeRoles('administrator'),
+  authorizeRoles('administrator', 'system_administrator', 'super_administrator'),
   asyncHandler(async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) throw new AppError('Invalid transaction id', 422, 'VALIDATION_ERROR');
@@ -113,7 +113,7 @@ router.post(
 
 /**
  * Verify a parcel by separately reporting:
- *  A. Official registry ownership information (from MariaDB — authoritative)
+ *  A. Official registry ownership information (from PostgreSQL — authoritative)
  *  B. Registry approval status (Registration/Transfer approved?)
  *  C. Blockchain anchoring status (pending/confirmed/failed)
  *  D. Document integrity verification (hash match?)
@@ -123,12 +123,12 @@ router.post(
  */
 router.get(
   '/blockchain/parcels/:parcelNumber',
-  authorizeRoles('administrator', 'auditor', 'registrar'),
+  authorizeRoles('administrator', 'system_administrator', 'super_administrator', 'auditor', 'registrar'),
   asyncHandler(async (req, res) => {
     const parcelNumber = String(req.params.parcelNumber || '').trim().toUpperCase();
     if (!parcelNumber) throw new AppError('parcelNumber is required', 422, 'VALIDATION_ERROR');
 
-    // --- A. Official registry information from MariaDB (authoritative) ---
+    // --- A. Official registry information from PostgreSQL (authoritative) ---
     const parcel = await LandParcel.findOne({
       where: { parcelNumber },
       include: [
@@ -251,7 +251,7 @@ router.get(
     return sendSuccess(res, {
       data: {
         parcelNumber,
-        // A. Official registry ownership (authoritative — from MariaDB).
+        // A. Official registry ownership (authoritative — from PostgreSQL).
         registry: parcel
           ? {
               id: parcel.id,
