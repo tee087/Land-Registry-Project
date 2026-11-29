@@ -85,7 +85,7 @@ export async function sendAuthLink({ to, token, purpose }) {
 
 export async function sendReviewerAccessRequest({ reference, user, application }) {
   if (!env.email.resendApiKey && !transport) throw new Error('Email delivery is not configured');
-  const recipient = 'watchoverlandregistry@yahoo.com';
+  const recipient = 'tituskipkirui008@gmail.com';
   const type = application.applicationType === 'statutory_lcb'
     ? 'Request to verify an existing statutory Land Control Board appointment'
     : 'Request for platform county review committee access';
@@ -153,7 +153,7 @@ export async function sendAccountModeApprovalRequest({ request, user, token }) {
     </div>`;
   await sendEmail({
     from: env.email.from,
-    to: 'watchoverlandregistry@yahoo.com',
+    to: 'tituskipkirui008@gmail.com',
     replyTo: user.email,
     subject: `[${request.reference}] Approve ${modeLabel(request.requestedAccountType)} mode request`,
     text,

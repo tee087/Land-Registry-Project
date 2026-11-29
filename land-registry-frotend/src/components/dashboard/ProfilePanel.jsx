@@ -306,7 +306,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
     setReviewNotice(null);
     try {
       const { data } = await api.requestReviewerAccess(reviewRequest);
-      setReviewNotice(`Request ${data.reference} was sent for manual review. Email your appointment evidence to watchoverlandregistry@yahoo.com and include this reference.`);
+      setReviewNotice(`Request ${data.reference} was sent for manual review. Email your appointment evidence to tituskipkirui008@gmail.com and include this reference.`);
       setReviewRequest({ county: '', applicationType: 'platform_committee', boardName: '', appointingAuthority: '', appointmentReference: '', term: '', experience: '', documentsReady: false });
     } catch (err) {
       setReviewError(err.message || 'Unable to send the reviewer access request.');
@@ -605,7 +605,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
               I have official appointment evidence ready to email for verification. I understand no permissions are granted until an administrator reviews the evidence.
             </label>
             <div style={{ gridColumn: '1 / -1' }}>
-              <p style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>After submitting, email your appointment letter or Gazette notice and supporting credentials to <a href="mailto:watchoverlandregistry@yahoo.com" style={{ color: '#7dd3fc' }}>watchoverlandregistry@yahoo.com</a>. Include the request reference shown after submission. Do not email passwords or one-time codes.</p>
+              <p style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>After submitting, email your appointment letter or Gazette notice and supporting credentials to <a href="mailto:tituskipkirui008@gmail.com" style={{ color: '#7dd3fc' }}>tituskipkirui008@gmail.com</a>. Include the request reference shown after submission. Do not email passwords or one-time codes.</p>
               <Button type="submit" disabled={reviewBusy}>{reviewBusy ? 'Submitting…' : 'Submit for manual review'}</Button>
             </div>
           </form>

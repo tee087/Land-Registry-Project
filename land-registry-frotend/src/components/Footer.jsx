@@ -135,7 +135,7 @@ export default function Footer({ onNavigate }) {
               >
                 Email
               </p>
-              <a href="mailto:watchoverlandregistry@yahoo.com" style={{ fontSize: '0.9rem', color: TEXT_COLOR }}>watchoverlandregistry@yahoo.com</a>
+              <a href="mailto:tituskipkirui008@gmail.com" style={{ fontSize: '0.9rem', color: TEXT_COLOR }}>tituskipkirui008@gmail.com</a>
             </div>
 
             <div style={{ marginBottom: '20px' }}>
