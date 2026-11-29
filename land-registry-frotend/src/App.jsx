@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ShieldCheck, Search, CheckCircle, AlertOctagon, FileText, ShieldAlert, MapPin, Layers, Compass, Lock, Unlock, KeyRound, FileCheck, ArrowRight, Shield, LogOut, UserCircle, Bell, Link2, Home, Landmark, MapPinned, Info, WalletCards, LayoutDashboard, FileSearch } from 'lucide-react';
+import { ShieldCheck, Search, CheckCircle, AlertOctagon, FileText, ShieldAlert, MapPin, Layers, Compass, Lock, Unlock, KeyRound, FileCheck, ArrowRight, Shield, LogOut, UserCircle, Bell, Link2, Home, Landmark, MapPinned, Info, LayoutDashboard, FileSearch } from 'lucide-react';
 import { useAuth } from './context/useAuth.js';
 import { api } from './api/client.js';
 import AuthModal from './components/AuthModal.jsx';
@@ -464,18 +464,6 @@ export default function App() {
 
           {/* Account actions */}
           <div className="lrc-account-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div className="lrc-wallet-wrap">
-              <button
-                type="button"
-                className={`lrc-wallet-action${account ? ' is-connected' : ''}`}
-                onClick={connectWallet}
-                aria-label={account ? `Connected wallet ${account}` : 'Connect an active wallet'}
-                title={account ? `Connected: ${account}` : 'Click to open active wallet'}
-              >
-                <WalletCards size={20} strokeWidth={1.8} aria-hidden="true" />
-              </button>
-              <small className="lrc-wallet-hint">{account ? `${account.slice(0, 6)}…${account.slice(-4)}` : 'Click to open active wallet'}</small>
-            </div>
             {!user ? (
               <>
                 <button
