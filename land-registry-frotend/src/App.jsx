@@ -11,6 +11,21 @@ import ServiceDetail from './components/ServiceDetail.jsx';
 import { Notice } from './components/ui.jsx';
 import AccountModeApprovalPage from './components/AccountModeApprovalPage.jsx';
 
+function approximateGeometryCenter(geometry) {
+  const points = [];
+  const visit = (value) => {
+    if (!Array.isArray(value)) return;
+    if (typeof value[0] === 'number' && typeof value[1] === 'number') points.push(value);
+    else value.forEach(visit);
+  };
+  visit(geometry?.coordinates);
+  if (!points.length) return null;
+  return {
+    longitude: points.reduce((sum, point) => sum + point[0], 0) / points.length,
+    latitude: points.reduce((sum, point) => sum + point[1], 0) / points.length,
+  };
+}
+
 function accountModeLabel(user) {
   if (user?.role !== 'user') {
     return ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
@@ -115,21 +130,56 @@ export default function App() {
     }
   };
 
-  const gisOptions = gisParcels.filter((parcel) => parcel.latitude != null && parcel.longitude != null);
-  const currentGISParcel = gisOptions.find((parcel) => parcel.id === selectedGISId) || gisOptions[0] || null;
+  const gisOptions = gisParcels.filter((parcel) => {
+    const survey = parcel.surveyInformation?.surveyData;
+    return (parcel.latitude != null && parcel.longitude != null)
+      || (survey?.coordinates?.latitude != null && survey?.coordinates?.longitude != null)
+      || Boolean(survey?.boundaryGeoJson);
+  });
+  const currentGISParcel = gisOptions.find((parcel) => String(parcel.id) === String(selectedGISId)) || gisOptions[0] || null;
+  const surveyPoint = currentGISParcel?.surveyInformation?.surveyData?.coordinates;
+  const surveyGeometryCenter = approximateGeometryCenter(currentGISParcel?.surveyInformation?.surveyData?.boundaryGeoJson);
+  const mapPoint = currentGISParcel?.latitude != null && currentGISParcel?.longitude != null
+    ? { latitude: currentGISParcel.latitude, longitude: currentGISParcel.longitude, source: 'Registry coordinate' }
+    : surveyPoint
+      ? { ...surveyPoint, source: 'Surveyor submitted coordinate' }
+      : surveyGeometryCenter
+        ? { ...surveyGeometryCenter, source: 'Approximate center of submitted boundary geometry' }
+        : null;
   const currentGIS = currentGISParcel
     ? {
         id: currentGISParcel.id,
-        coordinates: `${currentGISParcel.latitude}, ${currentGISParcel.longitude}`,
+        coordinates: currentGISParcel.latitude != null && currentGISParcel.longitude != null ? `${currentGISParcel.latitude}, ${currentGISParcel.longitude}` : 'Not recorded',
+        mapCoordinates: mapPoint ? `${mapPoint.latitude}, ${mapPoint.longitude}` : '—',
         registryStatus: ['frozen', 'disputed', 'archived'].includes(currentGISParcel.status)
           ? String(currentGISParcel.status).toUpperCase()
           : 'ACTIVE',
         area: currentGISParcel.areaHectares ? `${currentGISParcel.areaHectares} Ha` : 'N/A',
         county: currentGISParcel.county || '—',
         block: currentGISParcel.block || '—',
+        surveyInformation: currentGISParcel.surveyInformation || null,
         isClean: !['frozen', 'disputed', 'archived'].includes(currentGISParcel.status),
       }
-    : { id: null, coordinates: '—', registryStatus: 'NO GEOREFERENCED PARCELS', area: '—', county: '—', block: '—', isClean: true };
+    : { id: null, coordinates: '—', mapCoordinates: '—', registryStatus: 'NO GEOREFERENCED PARCELS', area: '—', county: '—', block: '—', surveyInformation: null, isClean: true };
+
+  const surveyGeometry = currentGIS.surveyInformation?.surveyData?.boundaryGeoJson;
+  const downloadSurveyGeometry = () => {
+    if (!surveyGeometry || !currentGISParcel) return;
+    const geoJson = {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { parcelNumber: currentGISParcel.parcelNumber, surveyRequestId: currentGIS.surveyInformation.latestRequestId, source: 'Surveyor submitted boundary geometry' },
+        geometry: surveyGeometry,
+      }],
+    };
+    const objectUrl = URL.createObjectURL(new Blob([JSON.stringify(geoJson, null, 2)], { type: 'application/geo+json' }));
+    const anchor = window.document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `${String(currentGISParcel.parcelNumber || 'parcel').replace(/[^a-z0-9_-]/gi, '_')}-survey.geojson`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  };
 
   const canFreeze = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
   const canViewInvestigations = ['administrator', 'system_administrator', 'super_administrator', 'investigator'].includes(user?.role);
@@ -822,7 +872,7 @@ export default function App() {
           <div style={{ maxWidth: '1100px', margin: '2.5rem auto', padding: '0 1rem' }}>
             <div style={{ marginBottom: '1.5rem' }}>
               <h2 style={{ color: '#ffffff', margin: 0, fontSize: '2.2rem', textShadow: '0 2px 10px rgba(0,0,0,0.8)' }}>Parcel Coordinates</h2>
-              <p style={{ color: '#e2e8f0', margin: '4px 0 0 0', textShadow: '0 1px 6px rgba(0,0,0,0.8)' }}>Registry latitude and longitude for parcels where coordinates were recorded. This is not a surveyed boundary map.</p>
+              <p style={{ color: '#e2e8f0', margin: '4px 0 0 0', textShadow: '0 1px 6px rgba(0,0,0,0.8)' }}>Registry parcel points and separately recorded survey findings. Survey geometry is only shown when an appointed surveyor has submitted it.</p>
             </div>
 
             {!user && (
@@ -851,28 +901,28 @@ export default function App() {
                 </div>
 
                 <div style={{ position: 'absolute', top: '15px', right: '15px', background: 'rgba(15, 23, 42, 0.9)', padding: '8px 14px', borderRadius: '8px', fontSize: '0.85rem', color: '#cbd5e1', border: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Compass size={16} color="#38bdf8" /> Lat/Lng: {currentGIS.coordinates}
+                  <Compass size={16} color="#38bdf8" /> Map point: {currentGIS.mapCoordinates}
                 </div>
 
-                {currentGISParcel ? (
-                  <iframe title={`Map location for ${currentGISParcel.parcelNumber}`} aria-label={`OpenStreetMap location for parcel ${currentGISParcel.parcelNumber}`} referrerPolicy="no-referrer" width="100%" height="100%" style={{ border: 0 }} loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(currentGISParcel.longitude) - 0.015}%2C${Number(currentGISParcel.latitude) - 0.015}%2C${Number(currentGISParcel.longitude) + 0.015}%2C${Number(currentGISParcel.latitude) + 0.015}&layer=mapnik&marker=${currentGISParcel.latitude}%2C${currentGISParcel.longitude}`} />
+                {currentGISParcel && mapPoint ? (
+                  <iframe title={`Map location for ${currentGISParcel.parcelNumber}`} aria-label={`OpenStreetMap reference location for parcel ${currentGISParcel.parcelNumber}`} referrerPolicy="no-referrer" width="100%" height="100%" style={{ border: 0 }} loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(mapPoint.longitude) - 0.015}%2C${Number(mapPoint.latitude) - 0.015}%2C${Number(mapPoint.longitude) + 0.015}%2C${Number(mapPoint.latitude) + 0.015}&layer=mapnik&marker=${mapPoint.latitude}%2C${mapPoint.longitude}`} />
                 ) : (
                   <div style={{ display: 'grid', placeItems: 'center', height: '100%', color: '#cbd5e1', textAlign: 'center', padding: '2rem' }}><MapPin size={36} /><p>No parcel has stored latitude and longitude coordinates yet.</p></div>
                 )}
 
                 <div style={{ position: 'absolute', bottom: '15px', color: '#94a3b8', fontSize: '0.85rem', textAlign: 'center', padding: '0 1rem' }}>
-                  The marker uses the saved registry coordinate. It is not a surveyed or legally verified parcel boundary.
+                  Map reference source: {mapPoint?.source || 'No coordinates recorded'}. A point is not a parcel boundary.
                 </div>
               </div>
 
               <div style={{ background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(20px)', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '16px', padding: '1.75rem', boxShadow: '0 0 30px rgba(0,0,0,0.6)' }}>
-                <h3 style={{ margin: '0 0 1.25rem 0', fontSize: '1.25rem', color: '#38bdf8' }}>Parcel coordinates and status</h3>
+                <h3 style={{ margin: '0 0 1.25rem 0', fontSize: '1.25rem', color: '#38bdf8' }}>Registry and survey layers</h3>
 
                 <div style={{ marginBottom: '1.25rem' }}>
                   <label style={{ display: 'block', fontSize: '0.85rem', color: '#94a3b8', marginBottom: '6px' }}>Select Parcel</label>
                   <select 
                     value={currentGISParcel?.id ?? ''} 
-                    onChange={(e) => setSelectedGISId(Number(e.target.value))}
+                    onChange={(e) => setSelectedGISId(e.target.value)}
                     style={{ width: '100%', padding: '12px', borderRadius: '10px', background: 'rgba(2, 6, 23, 0.9)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#fff', fontWeight: 'bold', fontSize: '0.95rem' }}
                   >
                     {gisOptions.length === 0 && <option value="">No georeferenced parcels available</option>}
@@ -891,7 +941,7 @@ export default function App() {
                   </div>
 
                   <div>
-                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '0.8rem' }}>Acreage Area</span>
+                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '0.8rem' }}>Registry area (recorded)</span>
                     <strong style={{ fontSize: '1.05rem', color: '#fff' }}>{currentGIS.area}</strong>
                   </div>
 
@@ -907,6 +957,22 @@ export default function App() {
                       {currentGIS.registryStatus}
                     </div>
                     <p style={{ margin: '6px 0 0 0', color: '#94a3b8', fontSize: '0.75rem' }}>Derived from the parcel status stored in the registry database.</p>
+                  </div>
+
+                  <div style={{ background: 'rgba(8, 47, 73, 0.38)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(56,189,248,.25)' }}>
+                    <span style={{ color: '#7dd3fc', display: 'block', fontSize: '0.8rem', fontWeight: 700 }}>Survey record · separate from registry title</span>
+                    {currentGIS.surveyInformation?.status === 'completed' ? (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 8, marginTop: 9, color: '#e2e8f0', fontSize: '.82rem' }}>
+                          <span>Surveyed area: <strong>{currentGIS.surveyInformation.surveyData?.areaHectares ?? 'Not recorded'} ha</strong></span>
+                          <span>Plan: <strong>{currentGIS.surveyInformation.surveyData?.surveyPlanReference || 'Not recorded'}</strong></span>
+                          <span>Reference: <strong>{currentGIS.surveyInformation.surveyData?.cadastralReference || 'Not recorded'}</strong></span>
+                          <span>Survey point: <strong>{currentGIS.surveyInformation.surveyData?.coordinates ? `${currentGIS.surveyInformation.surveyData.coordinates.latitude}, ${currentGIS.surveyInformation.surveyData.coordinates.longitude}` : 'Not recorded'}</strong></span>
+                        </div>
+                        {surveyGeometry && <button type="button" onClick={downloadSurveyGeometry} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#7dd3fc', marginTop: 10, fontWeight: 700, fontSize: '.82rem', background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}><MapPin size={14} /> Download boundary as GeoJSON for GIS software</button>}
+                        <p style={{ margin: '8px 0 0', color: '#94a3b8', fontSize: '.74rem' }}>Survey results are professional submissions with an audit digest. They do not change registered ownership or title area.</p>
+                      </>
+                    ) : <p style={{ margin: '8px 0 0', color: '#cbd5e1', fontSize: '.82rem' }}>No completed survey findings are recorded for this parcel.</p>}
                   </div>
                 </div>
               </div>
@@ -1077,6 +1143,7 @@ export default function App() {
               onConnectWallet={connectWallet}
               onUnreadChange={setUnreadCount}
               onFindLand={() => setRequestedTab('search')}
+              onOpenGIS={() => setRequestedTab('gis')}
               onLogout={logout}
             />
           ) : (

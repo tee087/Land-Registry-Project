@@ -153,7 +153,7 @@ async function uploadDocumentFile(resource, id, file, category = 'supporting') {
     sha256: await sha256Base64(file),
     category,
   };
-  const root = resource === 'parcel' ? `/parcels/${id}/documents` : resource === 'registration' ? `/registrations/${id}/documents` : `/transfers/${id}/documents`;
+  const root = resource === 'parcel' ? `/parcels/${id}/documents` : resource === 'registration' ? `/registrations/${id}/documents` : resource === 'survey' ? `/surveys/${id}/documents` : `/transfers/${id}/documents`;
 
   let ticket;
   try {
@@ -289,6 +289,13 @@ export const api = {
   updateParcel: (id, input) => request(`/parcels/${id}`, { method: 'PATCH', body: input, auth: true }),
   parcelOwnerships: (id) => request(`/parcels/${id}/ownerships`, { auth: true }),
   parcelDocuments: (id) => request(`/parcels/${id}/documents`, { auth: true }),
+  listSurveyRequests: () => request('/surveys', { auth: true }),
+  createSurveyRequest: (input) => request('/surveys', { method: 'POST', body: input, auth: true }),
+  assignSurveyRequest: (id, surveyorId) => request(`/surveys/${id}/assign`, { method: 'POST', body: { surveyorId }, auth: true }),
+  respondToSurveyRequest: (id, response) => request(`/surveys/${id}/respond`, { method: 'POST', body: { response }, auth: true }),
+  reviewSurveyRequest: (id, input) => request(`/surveys/${id}/review`, { method: 'POST', body: input, auth: true }),
+  listSurveyDocuments: (id) => request(`/surveys/${id}/documents`, { auth: true }),
+  uploadSurveyDocument: (id, file, category = 'survey_plan') => uploadDocumentFile('survey', id, file, category),
   freezeParcel: (id, frozen, reason) =>
     request(`/parcels/${id}/freeze`, { method: 'POST', body: { frozen, reason }, auth: true }),
 

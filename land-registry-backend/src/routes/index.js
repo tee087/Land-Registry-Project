@@ -9,6 +9,7 @@ import auditRoutes from '../modules/audit/audit.routes.js';
 import notificationRoutes from '../modules/notifications/notification.routes.js';
 import evidenceRoutes from '../modules/evidence/evidence.routes.js';
 import blockchainRoutes from '../modules/blockchain/blockchain.routes.js';
+import surveyRoutes from '../modules/land/survey.routes.js';
 
 const router = Router();
 router.use(healthRoutes);
@@ -16,6 +17,7 @@ router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
 router.use('/account-mode', accountModeRoutes);
 router.use(landRoutes);
+router.use(surveyRoutes);
 router.use(documentRoutes);
 router.use(auditRoutes);
 router.use(notificationRoutes);

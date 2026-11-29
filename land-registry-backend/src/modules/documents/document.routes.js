@@ -6,7 +6,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, ROLE_PERMISSIONS } from '../../middleware/authorize.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { Ownership, Document, Registration, Transfer } from '../../models/index.js';
+import { Ownership, Document, Registration, Transfer, SurveyRequest } from '../../models/index.js';
 import { recordAudit } from '../../services/audit.service.js';
 import env from '../../config/environment.js';
 import {
@@ -19,7 +19,7 @@ import {
 } from '../../services/document-storage.service.js';
 
 const router = Router();
-router.use(['/parcels', '/documents', '/registrations', '/transfers'], authenticate);
+router.use(['/parcels', '/documents', '/registrations', '/transfers', '/surveys'], authenticate);
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -42,6 +42,10 @@ const isTransferParticipant = async (userId, transferId) =>
 
 async function assertDocumentAccess(user, doc) {
   if (hasPermission(user, 'document:read') || hasPermission(user, 'document:read:case')) return;
+  if (doc.surveyRequestId) {
+    const request = await SurveyRequest.findByPk(doc.surveyRequestId);
+    if (request && [request.requesterId, request.assignedSurveyorId].some((id) => String(id) === String(user.id))) return;
+  }
   if (doc.uploadedBy === user.id) return;
   if (doc.parcelId && (await isOwner(user.id, doc.parcelId))) return;
   if (doc.registrationId && (await isApplicant(user.id, doc.registrationId))) return;
@@ -70,6 +74,15 @@ async function assertTransferUploadAccess(userId, transferId) {
     throw new AppError('Only a transfer participant can attach supporting documents.', 403, 'FORBIDDEN');
   }
   if (transfer.status !== 'pending') throw new AppError('Documents can only be added while a transfer is pending review.', 409, 'TRANSFER_CLOSED');
+}
+
+async function assertSurveyUploadAccess(user, surveyRequestId, { readOnly = false } = {}) {
+  const request = await SurveyRequest.findByPk(surveyRequestId);
+  if (!request) throw new AppError('Survey request not found', 404, 'SURVEY_REQUEST_NOT_FOUND');
+  const isParticipant = [request.requesterId, request.assignedSurveyorId].some((id) => String(id) === String(user.id));
+  const staffCanRead = readOnly && (hasPermission(user, 'document:read') || hasPermission(user, 'document:read:case'));
+  if (!isParticipant && !staffCanRead && !hasPermission(user, 'document:create')) throw new AppError('Only the requester or assigned surveyor can access survey documents.', 403, 'FORBIDDEN');
+  if (!readOnly && ['completed', 'rejected'].includes(request.status)) throw new AppError('Documents cannot be added to a closed survey request.', 409, 'SURVEY_REQUEST_CLOSED');
 }
 
 router.post(
@@ -136,6 +149,18 @@ router.post('/transfers/:id/documents/complete', authorize('document:create'), a
   return finalizeDirectUpload(req, res, { ...req.body, resourceType: 'transfers', resourceId: transferId });
 }));
 
+router.post('/surveys/:id/documents/upload-url', authorize('survey:document:create'), asyncHandler(async (req, res) => {
+  const surveyRequestId = parseId(req.params.id, 'survey request id');
+  await assertSurveyUploadAccess(req.user, surveyRequestId);
+  return createUploadUrl(req, res, { ...req.body, resourceType: 'surveys', resourceId: surveyRequestId });
+}));
+
+router.post('/surveys/:id/documents/complete', authorize('survey:document:create'), asyncHandler(async (req, res) => {
+  const surveyRequestId = parseId(req.params.id, 'survey request id');
+  await assertSurveyUploadAccess(req.user, surveyRequestId);
+  return finalizeDirectUpload(req, res, { ...req.body, resourceType: 'surveys', resourceId: surveyRequestId });
+}));
+
 function validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256, category = 'supporting' }) {
   const containsControlCharacters = typeof originalName === 'string' && Array.from(originalName).some((character) => {
     const code = character.codePointAt(0);
@@ -183,7 +208,7 @@ async function finalizeDirectUpload(req, res, { resourceType, resourceId, storag
   const existing = await Document.findOne({ where: { storageKey } });
   if (existing) return sendSuccess(res, { data: existing, message: 'Document already recorded' });
 
-  const scope = resourceType === 'parcels' ? { parcelId: resourceId } : resourceType === 'registrations' ? { registrationId: resourceId } : { transferId: resourceId };
+  const scope = resourceType === 'parcels' ? { parcelId: resourceId } : resourceType === 'registrations' ? { registrationId: resourceId } : resourceType === 'transfers' ? { transferId: resourceId } : { surveyRequestId: resourceId };
   const previous = await Document.findOne({ where: { ...scope, originalName }, order: [['version', 'DESC']] });
   const version = previous ? previous.version + 1 : 1;
   await Document.update({ isCurrent: false }, { where: { ...scope, originalName, isCurrent: true } });
@@ -327,6 +352,25 @@ router.post('/transfers/:id/documents', authorize('document:create'), asyncHandl
   return sendSuccess(res, { data: document, statusCode: 201, message: 'Transfer document uploaded' });
 }));
 
+router.post('/surveys/:id/documents', authorize('survey:document:create'), asyncHandler(async (req, res) => {
+  if (env.isProduction) throw new AppError('Use the signed direct-upload flow', 410, 'DIRECT_UPLOAD_REQUIRED');
+  const surveyRequestId = parseId(req.params.id, 'survey request id');
+  await assertSurveyUploadAccess(req.user, surveyRequestId);
+  const { originalName, mimeType, contentBase64, category = 'survey_plan' } = req.body || {};
+  if (!originalName || !mimeType) throw new AppError('originalName and mimeType are required', 422, 'VALIDATION_ERROR');
+  const buffer = decodeContent(contentBase64);
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  validateUploadMetadata({ originalName, mimeType, sizeBytes: buffer.length, sha256: crypto.createHash('sha256').update(buffer).digest('base64'), category });
+  const storageKey = newStorageKey();
+  await putDocument(storageKey, buffer, String(mimeType));
+  const previous = await Document.findOne({ where: { surveyRequestId, originalName: String(originalName) }, order: [['version', 'DESC']] });
+  const version = previous ? previous.version + 1 : 1;
+  await Document.update({ isCurrent: false }, { where: { surveyRequestId, originalName: String(originalName), isCurrent: true } });
+  const document = await Document.create({ surveyRequestId, category, uploadedBy: req.user.id, originalName: String(originalName), storageKey, mimeType: String(mimeType), sizeBytes: buffer.length, sha256, version, isCurrent: true });
+  await recordAudit(req, { action: 'survey.document.upload', entityType: 'document', entityId: document.id, metadata: { surveyRequestId, sha256, version } });
+  return sendSuccess(res, { data: document, statusCode: 201, message: 'Survey document uploaded' });
+}));
+
 router.get(
   '/documents/:id/download-url',
   asyncHandler(async (req, res) => {
@@ -373,6 +417,13 @@ router.get('/transfers/:id/documents', asyncHandler(async (req, res) => {
   }
   const documents = await Document.findAll({ where: { transferId }, order: [['createdAt', 'DESC']] });
   return sendSuccess(res, { data: documents, message: 'Transfer documents' });
+}));
+
+router.get('/surveys/:id/documents', asyncHandler(async (req, res) => {
+  const surveyRequestId = parseId(req.params.id, 'survey request id');
+  await assertSurveyUploadAccess(req.user, surveyRequestId, { readOnly: true });
+  const documents = await Document.findAll({ where: { surveyRequestId }, order: [['createdAt', 'DESC']] });
+  return sendSuccess(res, { data: documents, message: 'Survey documents' });
 }));
 
 router.get(

@@ -6,7 +6,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, ROLE_PERMISSIONS } from '../../middleware/authorize.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { User, LandParcel, Ownership, Registration, Transfer, Document } from '../../models/index.js';
+import { User, LandParcel, Ownership, Registration, Transfer, Document, SurveyRequest } from '../../models/index.js';
 import { recordAuditRequired, notify } from '../../services/audit.service.js';
 import { enqueueBlockchainEvent, computeRegistryRecordReference, EVENT_TYPE } from '../../services/blockchain.service.js';
 
@@ -72,6 +72,7 @@ async function blockchainPayload(parcelId, { entityType, entityId, eventType }, 
 
 async function assertCanReadParcel(user, parcelId) {
   if (hasPermission(user, 'land:read')) return;
+  if (user.role === 'surveyor' && await SurveyRequest.count({ where: { parcelId, assignedSurveyorId: user.id } })) return;
   if (!(await isOwner(user.id, parcelId))) {
     throw new AppError('You do not have access to this parcel', 403, 'FORBIDDEN');
   }
@@ -98,6 +99,10 @@ router.get(
       });
     }
     await assertCanReadParcel(req.user, match.id);
+    if (req.user.role === 'surveyor') {
+      const parcel = await LandParcel.findByPk(match.id);
+      return sendSuccess(res, { data: parcel, message: 'Parcel survey reference' });
+    }
     const parcel = await LandParcel.findOne({
       where: { parcelNumber: q },
       include: [
@@ -130,7 +135,10 @@ router.get(
 
     if (!hasPermission(req.user, 'land:read')) {
       const owned = await Ownership.findAll({ where: { ownerId: req.user.id, isCurrent: true }, attributes: ['parcelId'] });
-      const ids = owned.map((row) => row.parcelId);
+      const assignedSurveys = req.user.role === 'surveyor'
+        ? await SurveyRequest.findAll({ where: { assignedSurveyorId: req.user.id }, attributes: ['parcelId'] })
+        : [];
+      const ids = [...new Set([...owned, ...assignedSurveys].map((row) => String(row.parcelId)))];
       if (ids.length === 0) return sendSuccess(res, { data: [], meta: { page, limit, total: 0, totalPages: 0 }, message: 'Parcels' });
       where.id = { [Op.in]: ids };
     }
@@ -149,7 +157,7 @@ router.get(
   '/parcels/:id',
   asyncHandler(async (req, res) => {
     const parcel = await LandParcel.findByPk(parseId(req.params.id), {
-      include: [
+      include: req.user.role === 'surveyor' ? [] : [
         { model: Ownership, as: 'ownerships', where: { isCurrent: true }, required: false, include: [{ model: User, as: 'owner', attributes: ['id', 'fullName', 'email'] }] },
         { model: Document, as: 'documents', attributes: ['id', 'originalName', 'mimeType', 'sha256', 'version', 'isCurrent', 'createdAt'] },
       ],
@@ -164,6 +172,7 @@ router.get(
   '/parcels/:id/ownerships',
   asyncHandler(async (req, res) => {
     const parcelId = parseId(req.params.id);
+    if (req.user.role === 'surveyor') throw new AppError('Surveyor accounts do not have access to proprietor details through the survey workspace.', 403, 'FORBIDDEN');
     await assertCanReadParcel(req.user, parcelId);
     const ownerships = await Ownership.findAll({
       where: { parcelId },

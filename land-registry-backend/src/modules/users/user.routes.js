@@ -257,7 +257,7 @@ router.get('/', authorizeRoles(...ADMIN_ROLES), asyncHandler(async (req, res) =>
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
   const { count, rows } = await User.findAndCountAll({
-    attributes: ['id', 'fullName', 'email', 'phone', 'accountType', 'walletAddress', 'role', 'status', 'createdAt'],
+    attributes: ['id', 'fullName', 'email', 'phone', 'accountType', 'walletAddress', 'role', 'status', 'emailVerifiedAt', 'createdAt'],
     limit,
     offset: (page - 1) * limit,
     order: [['createdAt', 'DESC']],
@@ -306,6 +306,9 @@ router.patch('/:id/status', authorizeRoles(...ADMIN_ROLES), validate(updateUserS
 router.patch('/:id/role', authorizeRoles(...ADMIN_ROLES), validate(updateUserRoleSchema), asyncHandler(async (req, res) => {
   const target = await User.findByPk(req.params.id);
   if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (req.body.role === 'surveyor' && (!target.emailVerifiedAt || target.status !== 'active')) {
+    throw new AppError('A Surveyor appointment requires an active account with a verified email address.', 409, 'SURVEYOR_ACCOUNT_NOT_VERIFIED');
+  }
   if (String(target.id) === String(req.user.id) || (target.role === 'super_administrator' && req.user.role !== 'super_administrator')
     || (['administrator', 'system_administrator'].includes(target.role) && req.user.role !== 'super_administrator')) {
     throw new AppError('Administrator roles cannot be changed through this action.', 403, 'ADMIN_ROLE_PROTECTED');

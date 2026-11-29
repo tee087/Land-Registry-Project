@@ -13,6 +13,7 @@ import {
   ScrollText,
   UserCircle,
   Users,
+  Ruler,
 } from 'lucide-react';
 import OverviewPanel from './OverviewPanel.jsx';
 import RegistrarDashboard from './RegistrarDashboard.jsx';
@@ -25,6 +26,8 @@ import AuditPanel from './AuditPanel.jsx';
 import UsersPanel from './UsersPanel.jsx';
 import BlockchainPanel from './BlockchainPanel.jsx';
 import ProfilePanel from './ProfilePanel.jsx';
+import SurveyRequestsPanel from './SurveyRequestsPanel.jsx';
+import SurveyorDashboard from './SurveyorDashboard.jsx';
 import NotificationsPanel from '../NotificationsPanel.jsx';
 import { Badge, Card } from '../ui.jsx';
 import { api } from '../../api/client.js';
@@ -41,9 +44,10 @@ const ICONS = {
   blockchain: Link2,
   notifications: Bell,
   profile: UserCircle,
+  surveys: Ruler,
 };
 
-export default function Dashboard({ user, refreshUser, walletAccount, onConnectWallet, onUnreadChange, onFindLand, onLogout }) {
+export default function Dashboard({ user, refreshUser, walletAccount, onConnectWallet, onUnreadChange, onFindLand, onOpenGIS, onLogout }) {
   const [active, setActive] = useState('overview');
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('lrc.dashboardTheme') || 'dark');
@@ -104,12 +108,19 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
   }, [menuOpen]);
 
   const sections = useMemo(() => {
+    if (role === 'surveyor') return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'surveys', label: 'Assigned surveys' },
+      { id: 'notifications', label: 'Notifications' },
+      { id: 'profile', label: 'Profile' },
+    ];
     const isBuyer = ['buyer', 'buyer_seller', 'investor'].includes(user?.accountType);
     const isSeller = ['seller', 'buyer_seller', 'investor'].includes(user?.accountType);
     const base = [
       { id: 'overview', label: 'Overview' },
       { id: 'parcels', label: role === 'registrar' ? 'Parcel register' : isBuyer && !isSeller ? 'Land records' : role === 'user' ? 'My properties' : 'Parcels' },
       { id: 'transfers', label: role === 'registrar' ? 'Transfer review' : isBuyer && isSeller ? 'Purchases & sales' : isBuyer ? 'Purchase requests' : 'Sales & transfers' },
+      { id: 'surveys', label: role === 'surveyor' ? 'Survey queue' : 'Survey requests' },
     ];
     if (!isBuyer || isSeller || role !== 'user') base.push({ id: 'registrations', label: role === 'registrar' ? 'Review queue' : 'Registrations' }, { id: 'documents', label: role === 'registrar' ? 'Evidence documents' : 'Documents' });
     if (['investigator', 'administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'evidence', label: 'Evidence' });
@@ -151,6 +162,7 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
       case 'parcels': return <ParcelsPanel user={user} />;
       case 'registrations': return <RegistrationsPanel user={user} />;
       case 'transfers': return <TransfersPanel user={user} />;
+      case 'surveys': return <SurveyRequestsPanel user={user} />;
       case 'documents': return <DocumentsPanel user={user} />;
       case 'evidence': return <EvidencePanel user={user} />;
       case 'audit': return <AuditPanel user={user} />;
@@ -160,6 +172,8 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
       case 'profile': return <ProfilePanel user={user} refreshUser={refreshUser} walletAccount={walletAccount} onConnectWallet={onConnectWallet} theme={theme} setTheme={setTheme} density={density} setDensity={setDensity} onLogout={onLogout} onRequestModeChange={changeMode} modeBusy={modeBusy} modeError={modeError} modeErrorReference={modeErrorReference} modeNotice={modeNotice} modeRequest={modeRequest} />;
       default: return role === 'registrar'
         ? <RegistrarDashboard user={user} onNavigate={setActive} />
+        : role === 'surveyor'
+          ? <SurveyorDashboard user={user} onNavigate={setActive} onOpenGIS={onOpenGIS} />
         : <OverviewPanel user={user} onNavigate={setActive} onFindLand={onFindLand} onUnreadChange={onUnreadChange} />;
     }
   };

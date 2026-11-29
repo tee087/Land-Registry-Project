@@ -12,6 +12,7 @@ import EvidenceCustody from './EvidenceCustody.js';
 import ForensicFinding from './ForensicFinding.js';
 import BlockchainTransaction from './BlockchainTransaction.js';
 import AccountDeletionRequest from './AccountDeletionRequest.js';
+import SurveyRequest from './SurveyRequest.js';
 
 // User / RefreshToken associations are already declared in RefreshToken.js.
 User.hasMany(AccountDeletionRequest, { foreignKey: 'userId', as: 'accountDeletionRequests' });
@@ -25,6 +26,7 @@ LandParcel.hasMany(Registration, { foreignKey: 'parcelId', as: 'registrations' }
 LandParcel.hasMany(Transfer, { foreignKey: 'parcelId', as: 'transfers' });
 LandParcel.hasMany(Document, { foreignKey: 'parcelId', as: 'documents' });
 LandParcel.hasMany(Evidence, { foreignKey: 'parcelId', as: 'evidence' });
+LandParcel.hasMany(SurveyRequest, { foreignKey: 'parcelId', as: 'surveyRequests' });
 
 // Ownership
 Ownership.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
@@ -51,6 +53,11 @@ Document.belongsTo(Transfer, { foreignKey: 'transferId', as: 'transfer' });
 Document.belongsTo(User, { foreignKey: 'uploadedBy', as: 'uploader' });
 AuditLog.belongsTo(User, { foreignKey: 'actorId', as: 'actor' });
 Notification.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+SurveyRequest.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
+SurveyRequest.belongsTo(User, { foreignKey: 'requesterId', as: 'requester' });
+SurveyRequest.belongsTo(User, { foreignKey: 'assignedSurveyorId', as: 'surveyor' });
+SurveyRequest.hasMany(Document, { foreignKey: 'surveyRequestId', as: 'documents' });
+Document.belongsTo(SurveyRequest, { foreignKey: 'surveyRequestId', as: 'surveyRequest' });
 
 // Evidence
 Evidence.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
@@ -80,4 +87,5 @@ export {
   ForensicFinding,
   BlockchainTransaction,
   AccountDeletionRequest,
+  SurveyRequest,
 };
