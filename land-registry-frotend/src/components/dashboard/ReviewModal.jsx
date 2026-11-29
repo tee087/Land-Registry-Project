@@ -38,19 +38,19 @@ export default function ReviewModal({ open, title, decision, onClose, onSubmit }
         <Notice tone={decision === 'approve' ? 'success' : 'warning'}>
           You are about to {decision === 'approve' ? 'approve' : 'reject'} this request. The decision is recorded in the audit log.
         </Notice>
-        <Field label="Decision notes (optional)">
+        <Field label="Decision reason *" hint="A reason of at least 3 characters is required and saved with the audited decision.">
           <textarea
             rows={4}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             style={{ ...inputStyle, resize: 'vertical' }}
-            placeholder="Reason or instructions for the applicant"
+            placeholder="Explain the decision for both parties"
           />
         </Field>
         {error && <Notice tone="error">{error}</Notice>}
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant={decision === 'approve' ? 'success' : 'danger'} onClick={submit} disabled={busy}>
+          <Button variant={decision === 'approve' ? 'success' : 'danger'} onClick={submit} disabled={busy || notes.trim().length < 3}>
             {busy ? 'Submitting…' : decision === 'approve' ? 'Confirm approval' : 'Confirm rejection'}
           </Button>
         </div>

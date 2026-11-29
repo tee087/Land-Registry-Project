@@ -139,7 +139,7 @@ export function StatusBadge({ status }) {
     ? 'success'
     : ['rejected', 'failed', 'mismatch', 'suspended', 'disabled', 'frozen', 'disputed', 'archived'].includes(value)
       ? 'danger'
-      : ['pending', 'submitted', 'under_review', 'in_custody', 'collected', 'not_available'].includes(value)
+      : ['pending', 'submitted', 'under_review', 'information_requested', 'in_custody', 'collected', 'not_available'].includes(value)
         ? 'warning'
         : 'neutral';
   return <Badge tone={tone}>{String(status || 'unknown').replaceAll('_', ' ')}</Badge>;

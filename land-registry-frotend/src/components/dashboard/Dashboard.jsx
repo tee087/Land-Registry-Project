@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import OverviewPanel from './OverviewPanel.jsx';
+import RegistrarDashboard from './RegistrarDashboard.jsx';
 import ParcelsPanel from './ParcelsPanel.jsx';
 import RegistrationsPanel from './RegistrationsPanel.jsx';
 import TransfersPanel from './TransfersPanel.jsx';
@@ -107,10 +108,10 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
     const isSeller = ['seller', 'buyer_seller', 'investor'].includes(user?.accountType);
     const base = [
       { id: 'overview', label: 'Overview' },
-      { id: 'parcels', label: isBuyer && !isSeller ? 'Land records' : role === 'user' ? 'My properties' : 'Parcels' },
-      { id: 'transfers', label: isBuyer && isSeller ? 'Purchases & sales' : isBuyer ? 'Purchase requests' : 'Sales & transfers' },
+      { id: 'parcels', label: role === 'registrar' ? 'Parcel register' : isBuyer && !isSeller ? 'Land records' : role === 'user' ? 'My properties' : 'Parcels' },
+      { id: 'transfers', label: role === 'registrar' ? 'Transfer review' : isBuyer && isSeller ? 'Purchases & sales' : isBuyer ? 'Purchase requests' : 'Sales & transfers' },
     ];
-    if (!isBuyer || isSeller || role !== 'user') base.push({ id: 'registrations', label: 'Registrations' }, { id: 'documents', label: 'Documents' });
+    if (!isBuyer || isSeller || role !== 'user') base.push({ id: 'registrations', label: role === 'registrar' ? 'Review queue' : 'Registrations' }, { id: 'documents', label: role === 'registrar' ? 'Evidence documents' : 'Documents' });
     if (['investigator', 'administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'evidence', label: 'Evidence' });
     if (['auditor', 'administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'audit', label: 'Audit trail' });
     if (['administrator', 'system_administrator', 'super_administrator'].includes(role)) base.push({ id: 'users', label: 'Users' });
@@ -157,7 +158,9 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
       case 'blockchain': return <BlockchainPanel user={user} />;
       case 'notifications': return <NotificationsPanel onUnreadChange={onUnreadChange} />;
       case 'profile': return <ProfilePanel user={user} refreshUser={refreshUser} walletAccount={walletAccount} onConnectWallet={onConnectWallet} theme={theme} setTheme={setTheme} density={density} setDensity={setDensity} onLogout={onLogout} onRequestModeChange={changeMode} modeBusy={modeBusy} modeError={modeError} modeErrorReference={modeErrorReference} modeNotice={modeNotice} modeRequest={modeRequest} />;
-      default: return <OverviewPanel user={user} onNavigate={setActive} onFindLand={onFindLand} onUnreadChange={onUnreadChange} />;
+      default: return role === 'registrar'
+        ? <RegistrarDashboard user={user} onNavigate={setActive} />
+        : <OverviewPanel user={user} onNavigate={setActive} onFindLand={onFindLand} onUnreadChange={onUnreadChange} />;
     }
   };
 

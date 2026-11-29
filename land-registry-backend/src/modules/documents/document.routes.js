@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import { Op } from 'sequelize';
 
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, ROLE_PERMISSIONS } from '../../middleware/authorize.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError, sendSuccess } from '../../utils/responseHandler.js';
-import { Ownership, Document, Registration } from '../../models/index.js';
+import { Ownership, Document, Registration, Transfer } from '../../models/index.js';
 import { recordAudit } from '../../services/audit.service.js';
 import env from '../../config/environment.js';
 import {
@@ -18,7 +19,7 @@ import {
 } from '../../services/document-storage.service.js';
 
 const router = Router();
-router.use(['/parcels', '/documents', '/registrations'], authenticate);
+router.use(['/parcels', '/documents', '/registrations', '/transfers'], authenticate);
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -36,12 +37,15 @@ const isOwner = async (userId, parcelId) =>
 
 const isApplicant = async (userId, registrationId) =>
   (await Registration.count({ where: { id: registrationId, applicantId: userId } })) > 0;
+const isTransferParticipant = async (userId, transferId) =>
+  (await Transfer.count({ where: { id: transferId, [Op.or]: [{ fromOwnerId: userId }, { toOwnerId: userId }, { initiatedBy: userId }] } })) > 0;
 
 async function assertDocumentAccess(user, doc) {
   if (hasPermission(user, 'document:read') || hasPermission(user, 'document:read:case')) return;
   if (doc.uploadedBy === user.id) return;
   if (doc.parcelId && (await isOwner(user.id, doc.parcelId))) return;
   if (doc.registrationId && (await isApplicant(user.id, doc.registrationId))) return;
+  if (doc.transferId && (await isTransferParticipant(user.id, doc.transferId))) return;
   throw new AppError('You do not have access to this document', 403, 'FORBIDDEN');
 }
 
@@ -57,6 +61,16 @@ function decodeContent(contentBase64) {
 }
 
 const newStorageKey = () => crypto.randomUUID();
+const DOCUMENT_CATEGORIES = ['title', 'identity', 'sale_agreement', 'transfer_instrument', 'consent', 'survey_plan', 'official_search', 'supporting'];
+
+async function assertTransferUploadAccess(userId, transferId) {
+  const transfer = await Transfer.findByPk(transferId);
+  if (!transfer) throw new AppError('Transfer not found', 404, 'TRANSFER_NOT_FOUND');
+  if (![transfer.fromOwnerId, transfer.toOwnerId, transfer.initiatedBy].some((id) => String(id) === String(userId))) {
+    throw new AppError('Only a transfer participant can attach supporting documents.', 403, 'FORBIDDEN');
+  }
+  if (transfer.status !== 'pending') throw new AppError('Documents can only be added while a transfer is pending review.', 409, 'TRANSFER_CLOSED');
+}
 
 router.post(
   '/parcels/:id/documents/upload-url',
@@ -110,7 +124,19 @@ router.post(
   })
 );
 
-function validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256 }) {
+router.post('/transfers/:id/documents/upload-url', authorize('document:create'), asyncHandler(async (req, res) => {
+  const transferId = parseId(req.params.id, 'transfer id');
+  await assertTransferUploadAccess(req.user.id, transferId);
+  return createUploadUrl(req, res, { ...req.body, resourceType: 'transfers', resourceId: transferId });
+}));
+
+router.post('/transfers/:id/documents/complete', authorize('document:create'), asyncHandler(async (req, res) => {
+  const transferId = parseId(req.params.id, 'transfer id');
+  await assertTransferUploadAccess(req.user.id, transferId);
+  return finalizeDirectUpload(req, res, { ...req.body, resourceType: 'transfers', resourceId: transferId });
+}));
+
+function validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256, category = 'supporting' }) {
   const containsControlCharacters = typeof originalName === 'string' && Array.from(originalName).some((character) => {
     const code = character.codePointAt(0);
     return code < 32 || (code >= 127 && code <= 159);
@@ -121,6 +147,7 @@ function validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256 }) {
   if (!['application/pdf', 'image/jpeg', 'image/png', 'image/tiff'].includes(mimeType)) {
     throw new AppError('Only PDF, JPEG, PNG, and TIFF documents are accepted', 422, 'UNSUPPORTED_DOCUMENT_TYPE');
   }
+  if (!DOCUMENT_CATEGORIES.includes(category)) throw new AppError('Select a supported document category.', 422, 'INVALID_DOCUMENT_CATEGORY');
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_BYTES) {
     throw new AppError('Document size must be between 1 byte and 10MB', 413, 'PAYLOAD_TOO_LARGE');
   }
@@ -129,8 +156,8 @@ function validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256 }) {
   }
 }
 
-async function createUploadUrl(req, res, { resourceType, resourceId, originalName, mimeType, sizeBytes, sha256 }) {
-  validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256 });
+async function createUploadUrl(req, res, { resourceType, resourceId, originalName, mimeType, sizeBytes, sha256, category }) {
+  validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256, category });
   if (documentStorageDriver !== 's3') {
     throw new AppError('Direct uploads require configured S3-compatible storage', 503, 'DIRECT_UPLOAD_UNAVAILABLE');
   }
@@ -142,8 +169,8 @@ async function createUploadUrl(req, res, { resourceType, resourceId, originalNam
   });
 }
 
-async function finalizeDirectUpload(req, res, { resourceType, resourceId, storageKey, originalName, mimeType, sizeBytes, sha256 }) {
-  validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256 });
+async function finalizeDirectUpload(req, res, { resourceType, resourceId, storageKey, originalName, mimeType, sizeBytes, sha256, category = 'supporting' }) {
+  validateUploadMetadata({ originalName, mimeType, sizeBytes, sha256, category });
   const expectedPrefix = `land-registry/${req.user.id}/${resourceType}/${resourceId}/`;
   if (typeof storageKey !== 'string' || !storageKey.startsWith(expectedPrefix) || !/^[\w/-]+$/.test(storageKey)) {
     throw new AppError('Invalid document storage key', 422, 'VALIDATION_ERROR');
@@ -156,12 +183,13 @@ async function finalizeDirectUpload(req, res, { resourceType, resourceId, storag
   const existing = await Document.findOne({ where: { storageKey } });
   if (existing) return sendSuccess(res, { data: existing, message: 'Document already recorded' });
 
-  const scope = resourceType === 'parcels' ? { parcelId: resourceId } : { registrationId: resourceId };
+  const scope = resourceType === 'parcels' ? { parcelId: resourceId } : resourceType === 'registrations' ? { registrationId: resourceId } : { transferId: resourceId };
   const previous = await Document.findOne({ where: { ...scope, originalName }, order: [['version', 'DESC']] });
   const version = previous ? previous.version + 1 : 1;
   await Document.update({ isCurrent: false }, { where: { ...scope, originalName, isCurrent: true } });
   const document = await Document.create({
     ...scope,
+    category,
     uploadedBy: req.user.id,
     originalName,
     storageKey,
@@ -240,7 +268,7 @@ router.post(
     if (registration.applicantId !== req.user.id) {
       throw new AppError('You can only upload documents for your own registration applications', 403, 'FORBIDDEN');
     }
-    const { originalName, mimeType, contentBase64 } = req.body || {};
+    const { originalName, mimeType, contentBase64, category = 'supporting' } = req.body || {};
     if (!originalName || !mimeType) throw new AppError('originalName and mimeType are required', 422, 'VALIDATION_ERROR');
     const buffer = decodeContent(contentBase64);
     const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
@@ -261,6 +289,7 @@ router.post(
 
     const document = await Document.create({
       registrationId,
+      category,
       uploadedBy: req.user.id,
       originalName: String(originalName),
       storageKey,
@@ -279,6 +308,24 @@ router.post(
     return sendSuccess(res, { data: document, statusCode: 201, message: 'Document uploaded' });
   })
 );
+
+router.post('/transfers/:id/documents', authorize('document:create'), asyncHandler(async (req, res) => {
+  if (env.isProduction) throw new AppError('Use the signed direct-upload flow', 410, 'DIRECT_UPLOAD_REQUIRED');
+  const transferId = parseId(req.params.id, 'transfer id');
+  await assertTransferUploadAccess(req.user.id, transferId);
+  const { originalName, mimeType, contentBase64, category = 'supporting' } = req.body || {};
+  validateUploadMetadata({ originalName, mimeType, sizeBytes: Number(req.body?.sizeBytes), sha256: req.body?.sha256, category });
+  const buffer = decodeContent(contentBase64);
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const storageKey = newStorageKey();
+  await putDocument(storageKey, buffer, String(mimeType));
+  const previous = await Document.findOne({ where: { transferId, originalName }, order: [['version', 'DESC']] });
+  const version = previous ? previous.version + 1 : 1;
+  await Document.update({ isCurrent: false }, { where: { transferId, originalName, isCurrent: true } });
+  const document = await Document.create({ transferId, category, uploadedBy: req.user.id, originalName, storageKey, mimeType, sizeBytes: buffer.length, sha256, version, isCurrent: true });
+  await recordAudit(req, { action: 'document.upload', entityType: 'document', entityId: document.id, metadata: { transferId, category, sha256, version } });
+  return sendSuccess(res, { data: document, statusCode: 201, message: 'Transfer document uploaded' });
+}));
 
 router.get(
   '/documents/:id/download-url',
@@ -315,6 +362,18 @@ router.get(
     return sendSuccess(res, { data: documents, message: 'Documents' });
   })
 );
+
+router.get('/transfers/:id/documents', asyncHandler(async (req, res) => {
+  const transferId = parseId(req.params.id, 'transfer id');
+  const transfer = await Transfer.findByPk(transferId);
+  if (!transfer) throw new AppError('Transfer not found', 404, 'TRANSFER_NOT_FOUND');
+  const participant = [transfer.fromOwnerId, transfer.toOwnerId, transfer.initiatedBy].some((id) => String(id) === String(req.user.id));
+  if (!participant && !hasPermission(req.user, 'document:read') && !hasPermission(req.user, 'document:read:case')) {
+    throw new AppError('You do not have access to this transfer', 403, 'FORBIDDEN');
+  }
+  const documents = await Document.findAll({ where: { transferId }, order: [['createdAt', 'DESC']] });
+  return sendSuccess(res, { data: documents, message: 'Transfer documents' });
+}));
 
 router.get(
   '/parcels/:id/documents',

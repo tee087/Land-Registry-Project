@@ -60,7 +60,7 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
   const parcels = data?.parcels || [];
   const registrations = data?.registrations || [];
   const transfers = data?.transfers || [];
-  const pendingRegistrations = registrations.filter((row) => ['submitted', 'under_review'].includes(row.status));
+  const pendingRegistrations = registrations.filter((row) => ['submitted', 'under_review', 'information_requested'].includes(row.status));
   const pendingTransfers = transfers.filter((row) => row.status === 'pending');
   const frozen = parcels.filter((row) => ['frozen', 'disputed', 'archived'].includes(row.status));
   const owned = parcels.filter((row) => row.status === 'active');

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { CheckCircle2, FilePlus2, RefreshCw, Search, XCircle } from 'lucide-react';
+import { FilePlus2, RefreshCw, Search } from 'lucide-react';
 import { api } from '../../api/client.js';
-import { Badge, Button, Card, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle } from '../ui.jsx';
+import { Button, Card, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle } from '../ui.jsx';
 import { useResource } from './useResource.js';
-import ReviewModal from './ReviewModal.jsx';
+import RegistrationReviewModal from './RegistrationReviewModal.jsx';
 
 export default function RegistrationsPanel({ user }) {
   const [version, setVersion] = useState(0);
@@ -64,11 +64,6 @@ export default function RegistrationsPanel({ user }) {
     }
   };
 
-  const submitReview = async ({ decision, notes }) => {
-    await api.reviewRegistration(review.id, { decision, notes });
-    await refresh();
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {canCreate && (
@@ -103,12 +98,12 @@ export default function RegistrationsPanel({ user }) {
 
       <Card
         title="Registrations"
-        subtitle={canReview ? 'Review pending registration requests. Approval records ownership in the database and queues an on-chain anchoring event.' : 'Your registration requests and their current status.'}
+        subtitle={canReview ? 'Open an application to examine its documents, title and parcel facts, ownership, cadastral information, recorded interests and transaction history.' : 'Your registration requests, review notes and any additional information requests.'}
         actions={<Button variant="secondary" onClick={refresh}><RefreshCw size={14} /> Refresh</Button>}
       >
         {loading ? <Spinner label="Loading registrations…" /> : error ? <Notice tone="error">{error}</Notice> : (
           <Table
-            columns={['Parcel', 'Applicant', 'Status', 'Submitted', 'Reviewer', 'Actions']}
+            columns={['Parcel', 'Applicant', 'Status', 'Review stage', 'Submitted', 'Actions']}
             rows={rows}
             empty="No registration requests yet."
             renderRow={(row) => (
@@ -116,35 +111,23 @@ export default function RegistrationsPanel({ user }) {
                 <td style={{ padding: '11px 14px', fontWeight: 700, color: '#38bdf8' }}>{row.parcel?.parcelNumber || `#${row.parcelId}`}</td>
                 <td style={{ padding: '11px 14px', color: '#cbd5e1' }}>{row.applicant?.fullName || `User #${row.applicantId}`}<div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>{row.applicant?.email}</div></td>
                 <td style={{ padding: '11px 14px' }}><StatusBadge status={row.status} /></td>
+                <td style={{ padding: '11px 14px', color: '#cbd5e1', fontSize: '0.82rem' }}>{String(row.reviewStage || 'document_review').replaceAll('_', ' ')}{row.flagged && <div style={{ color: '#fda4af', fontSize: '.72rem' }}>Flagged: {row.flagNotes || 'Requires further examination'}</div>}{row.informationRequest && <div style={{ color: '#fde68a', fontSize: '.72rem' }}>Information requested</div>}</td>
                 <td style={{ padding: '11px 14px', color: '#94a3b8', fontSize: '0.8rem' }}>{formatDate(row.createdAt)}</td>
-                <td style={{ padding: '11px 14px', color: '#cbd5e1', fontSize: '0.82rem' }}>{row.reviewer?.fullName || '—'}</td>
                 <td style={{ padding: '11px 14px' }}>
-                  {canReview && ['submitted', 'under_review'].includes(row.status) ? (
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <Button variant="success" onClick={() => setReview({ id: row.id, decision: 'approve', title: `Approve registration for ${row.parcel?.parcelNumber || `#${row.parcelId}`}` })}><CheckCircle2 size={13} /> Approve</Button>
-                      <Button variant="danger" onClick={() => setReview({ id: row.id, decision: 'reject', title: `Reject registration for ${row.parcel?.parcelNumber || `#${row.parcelId}`}` })}><XCircle size={13} /> Reject</Button>
-                    </div>
-                  ) : (
-                    <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>{row.decisionNotes || '—'}</span>
-                  )}
+                  <Button variant="secondary" onClick={() => setReview({ id: row.id })}>{canReview ? 'Examine' : row.status === 'information_requested' ? 'Respond' : 'Details'}</Button>
                 </td>
               </tr>
             )}
           />
         )}
-        {!canReview && rows.some((row) => row.decisionNotes) && (
-          <div style={{ marginTop: '0.8rem' }}>
-            <Badge tone="info">Reviewer notes are shown in the table when present.</Badge>
-          </div>
-        )}
       </Card>
 
-      <ReviewModal
-        open={Boolean(review)}
-        title={review?.title || 'Review registration'}
-        decision={review?.decision}
+      <RegistrationReviewModal
+        key={review?.id || 'closed'}
+        registrationId={review?.id}
+        user={user}
         onClose={() => setReview(null)}
-        onSubmit={submitReview}
+        onUpdated={refresh}
       />
     </div>
   );

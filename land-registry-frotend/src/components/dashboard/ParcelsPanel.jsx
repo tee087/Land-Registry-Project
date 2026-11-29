@@ -26,6 +26,11 @@ export default function ParcelsPanel({ user }) {
   const [actionError, setActionError] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [examParcel, setExamParcel] = useState(null);
+  const [examForm, setExamForm] = useState(null);
+  const [examBusy, setExamBusy] = useState(false);
+  const [examError, setExamError] = useState('');
+  const [examNotice, setExamNotice] = useState('');
 
   const canManage = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
   const { data, loading, error, reload } = useResource(
@@ -111,6 +116,71 @@ export default function ParcelsPanel({ user }) {
     }
   };
 
+  const openExamination = (parcel) => {
+    setExamParcel(parcel);
+    setExamError('');
+    setExamNotice('');
+    setExamForm({
+      county: parcel.county || '',
+      block: parcel.block || '',
+      location: parcel.location || '',
+      areaHectares: parcel.areaHectares ?? '',
+      latitude: parcel.latitude ?? '',
+      longitude: parcel.longitude ?? '',
+      tenure: parcel.tenure || '',
+      landUse: parcel.landUse || '',
+      classification: parcel.classification || '',
+      cadastralReference: parcel.cadastralReference || '',
+      cadastralInformation: JSON.stringify(parcel.cadastralInformation ?? {}, null, 2),
+      surveyInformation: JSON.stringify(parcel.surveyInformation ?? {}, null, 2),
+      encumbrances: JSON.stringify(parcel.encumbrances ?? [], null, 2),
+      restrictions: JSON.stringify(parcel.restrictions ?? [], null, 2),
+      cautions: JSON.stringify(parcel.cautions ?? [], null, 2),
+      charges: JSON.stringify(parcel.charges ?? [], null, 2),
+      consents: JSON.stringify(parcel.consents ?? [], null, 2),
+    });
+  };
+
+  const saveExamination = async (event) => {
+    event.preventDefault();
+    if (!examParcel || !examForm) return;
+    setExamBusy(true);
+    setExamError('');
+    setExamNotice('');
+    try {
+      const payload = {
+        county: examForm.county.trim(),
+        block: examForm.block.trim() || null,
+        location: examForm.location.trim() || null,
+        areaHectares: examForm.areaHectares === '' ? null : Number(examForm.areaHectares),
+        latitude: examForm.latitude === '' ? null : Number(examForm.latitude),
+        longitude: examForm.longitude === '' ? null : Number(examForm.longitude),
+        tenure: examForm.tenure.trim() || null,
+        landUse: examForm.landUse.trim() || null,
+        classification: examForm.classification.trim() || null,
+        cadastralReference: examForm.cadastralReference.trim() || null,
+      };
+      for (const key of ['cadastralInformation', 'surveyInformation', 'encumbrances', 'restrictions', 'cautions', 'charges', 'consents']) {
+        const parsed = JSON.parse(examForm[key] || (['cadastralInformation', 'surveyInformation'].includes(key) ? '{}' : '[]'));
+        if (['cadastralInformation', 'surveyInformation'].includes(key) && (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))) {
+          throw new Error(`${key} must be a JSON object.`);
+        }
+        if (!['cadastralInformation', 'surveyInformation'].includes(key) && !Array.isArray(parsed)) {
+          throw new Error(`${key} must be a JSON list.`);
+        }
+        payload[key] = parsed;
+      }
+      await api.updateParcel(examParcel.id, payload);
+      setExamNotice('Examination record saved and added to the audit trail.');
+      await refresh();
+      if (detail?.id === examParcel.id) await openDetail(examParcel.id);
+    } catch (err) {
+      setExamError(err instanceof SyntaxError ? 'Check the JSON fields for missing commas, quotes, or brackets.' : err.message || 'Unable to save examination data.');
+    } finally {
+      setExamBusy(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <Card
@@ -183,6 +253,7 @@ export default function ParcelsPanel({ user }) {
                 <td style={{ padding: '11px 14px' }}>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                     <Button variant="secondary" onClick={() => openDetail(parcel.id)}>View</Button>
+                    {canManage && <Button variant="ghost" onClick={() => openExamination(parcel)}>Examine</Button>}
                     {canManage && (
                       <Button variant={['frozen', 'disputed', 'archived'].includes(parcel.status) ? 'success' : 'danger'} onClick={() => toggleFreeze(parcel)} disabled={busy}>
                         {['frozen', 'disputed', 'archived'].includes(parcel.status) ? <><Unlock size={13} /> Unfreeze</> : <><Lock size={13} /> Freeze</>}
@@ -232,6 +303,34 @@ export default function ParcelsPanel({ user }) {
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal open={Boolean(examParcel)} title={`Parcel examination · ${examParcel?.parcelNumber || ''}`} onClose={() => !examBusy && setExamParcel(null)} maxWidth="900px">
+        {examForm && <form onSubmit={saveExamination} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Notice tone="info">Enter information from reviewed source records. Changes are written to the parcel register and audit trail; keep the supporting source document in the parcel file.</Notice>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+            <Field label="County *"><input required maxLength={80} style={inputStyle} value={examForm.county} onChange={(event) => setExamForm({ ...examForm, county: event.target.value })} /></Field>
+            <Field label="Block"><input maxLength={80} style={inputStyle} value={examForm.block} onChange={(event) => setExamForm({ ...examForm, block: event.target.value })} /></Field>
+            <Field label="Location"><input maxLength={160} style={inputStyle} value={examForm.location} onChange={(event) => setExamForm({ ...examForm, location: event.target.value })} /></Field>
+            <Field label="Area (hectares)"><input type="number" min="0" step="0.0001" style={inputStyle} value={examForm.areaHectares} onChange={(event) => setExamForm({ ...examForm, areaHectares: event.target.value })} /></Field>
+            <Field label="Tenure"><input maxLength={80} style={inputStyle} value={examForm.tenure} onChange={(event) => setExamForm({ ...examForm, tenure: event.target.value })} placeholder="Freehold / leasehold / other" /></Field>
+            <Field label="Land use"><input maxLength={120} style={inputStyle} value={examForm.landUse} onChange={(event) => setExamForm({ ...examForm, landUse: event.target.value })} /></Field>
+            <Field label="Classification"><input maxLength={120} style={inputStyle} value={examForm.classification} onChange={(event) => setExamForm({ ...examForm, classification: event.target.value })} /></Field>
+            <Field label="Cadastral reference"><input maxLength={160} style={inputStyle} value={examForm.cadastralReference} onChange={(event) => setExamForm({ ...examForm, cadastralReference: event.target.value })} /></Field>
+            <Field label="Latitude"><input type="number" min="-90" max="90" step="0.0000001" style={inputStyle} value={examForm.latitude} onChange={(event) => setExamForm({ ...examForm, latitude: event.target.value })} /></Field>
+            <Field label="Longitude"><input type="number" min="-180" max="180" step="0.0000001" style={inputStyle} value={examForm.longitude} onChange={(event) => setExamForm({ ...examForm, longitude: event.target.value })} /></Field>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+            {[
+              ['cadastralInformation', 'Cadastral information (JSON object)'], ['surveyInformation', 'Survey information (JSON object)'],
+              ['encumbrances', 'Encumbrances (JSON list)'], ['restrictions', 'Restrictions (JSON list)'], ['cautions', 'Cautions (JSON list)'],
+              ['charges', 'Charges (JSON list)'], ['consents', 'Consents (JSON list)'],
+            ].map(([key, label]) => <Field key={key} label={label}><textarea rows={4} style={{ ...inputStyle, resize: 'vertical', fontFamily: 'monospace', fontSize: '.78rem' }} value={examForm[key]} onChange={(event) => setExamForm({ ...examForm, [key]: event.target.value })} /></Field>)}
+          </div>
+          {examError && <Notice tone="error">{examError}</Notice>}
+          {examNotice && <Notice tone="success">{examNotice}</Notice>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><Button variant="ghost" onClick={() => setExamParcel(null)} disabled={examBusy}>Close</Button><Button type="submit" disabled={examBusy}>{examBusy ? 'Saving…' : 'Save examination record'}</Button></div>
+        </form>}
       </Modal>
     </div>
   );

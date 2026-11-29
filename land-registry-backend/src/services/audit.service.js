@@ -21,6 +21,19 @@ export async function recordAudit(req, { action, entityType, entityId = null, me
   }
 }
 
+/** Persist an audit event as part of a decision transaction when auditability is mandatory. */
+export async function recordAuditRequired(req, { action, entityType, entityId = null, metadata = null }, transaction) {
+  return AuditLog.create({
+    actorId: req.user?.id ?? null,
+    action,
+    entityType,
+    entityId,
+    requestId: req.id ?? null,
+    ip: req.ip ?? null,
+    metadata: metadata ?? null,
+  }, transaction ? { transaction } : undefined);
+}
+
 /** Create an in-app notification for a user. Failures are non-fatal.
  * `category` defaults to `type` when not supplied so every notification is
  * grouped under an event category (registration, transfer, account, ...). */

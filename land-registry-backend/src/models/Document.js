@@ -5,6 +5,8 @@ const Document = sequelize.define('Document', {
   id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
   parcelId: { type: DataTypes.BIGINT, allowNull: true, field: 'parcel_id' },
   registrationId: { type: DataTypes.BIGINT, allowNull: true, field: 'registration_id' },
+  transferId: { type: DataTypes.BIGINT, allowNull: true, field: 'transfer_id' },
+  category: { type: DataTypes.STRING(40), allowNull: false, defaultValue: 'supporting', field: 'document_category' },
   uploadedBy: { type: DataTypes.BIGINT, allowNull: true, field: 'uploaded_by' },
   originalName: { type: DataTypes.STRING(255), allowNull: false, field: 'original_name' },
   storageKey: { type: DataTypes.STRING(255), allowNull: false, unique: true, field: 'storage_key' },

@@ -1,22 +1,32 @@
 import { useState } from 'react';
-import { ArrowRightLeft, CheckCircle2, RefreshCw, Search, Send, XCircle, ClipboardCheck } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle2, RefreshCw, Search, Send, XCircle, ClipboardCheck, Pencil } from 'lucide-react';
 import { api } from '../../api/client.js';
-import { Button, Card, Field, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle } from '../ui.jsx';
+import { Button, Card, Field, Modal, Notice, Spinner, StatusBadge, Table, formatDate, inputStyle } from '../ui.jsx';
 import { useResource } from './useResource.js';
 import ReviewModal from './ReviewModal.jsx';
 
 export default function TransfersPanel({ user }) {
   const [version, setVersion] = useState(0);
   const [parcelId, setParcelId] = useState('');
+  const [fromOwnerId, setFromOwnerId] = useState('');
+  const [currentOwners, setCurrentOwners] = useState([]);
   const [email, setEmail] = useState('');
+  const [reason, setReason] = useState('');
   const [recipient, setRecipient] = useState(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [review, setReview] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const [editEmail, setEditEmail] = useState('');
+  const [editRecipient, setEditRecipient] = useState(null);
+  const [editReason, setEditReason] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
 
-  const canCreate = ['administrator', 'system_administrator', 'super_administrator'].includes(user?.role)
+  const canCreateAsRegistry = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canCreate = canCreateAsRegistry
     || (user?.role === 'user' && ['seller', 'buyer_seller', 'investor'].includes(user?.accountType));
   const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
 
@@ -59,15 +69,24 @@ export default function TransfersPanel({ user }) {
 
   const createTransfer = async (event) => {
     event.preventDefault();
-    if (!selectedParcel || !recipient) return;
+    if (!selectedParcel || !recipient || (canCreateAsRegistry && (!fromOwnerId || reason.trim().length < 10))) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await api.createTransfer({ parcelId: selectedParcel.id, toOwnerId: recipient.id });
-      setNotice(`Transfer request sent to ${recipient.fullName}. A registrar must review it.`);
+      await api.createTransfer({
+        parcelId: selectedParcel.id,
+        toOwnerId: recipient.id,
+        ...(canCreateAsRegistry ? { fromOwnerId: Number(fromOwnerId), notes: reason.trim() } : {}),
+      });
+      setNotice(canCreateAsRegistry
+        ? `Transfer record opened for registrar examination. The current owner and proposed recipient have been notified.`
+        : `Transfer request sent to ${recipient.fullName}. A registrar must review it.`);
       setParcelId('');
+      setFromOwnerId('');
+      setCurrentOwners([]);
       setEmail('');
+      setReason('');
       setRecipient(null);
       await refresh();
     } catch (err) {
@@ -80,6 +99,45 @@ export default function TransfersPanel({ user }) {
   const submitReview = async ({ decision, notes }) => {
     await api.reviewTransfer(review.id, { decision, notes });
     await refresh();
+  };
+
+  const lookupEditRecipient = async (event) => {
+    event.preventDefault();
+    setEditError('');
+    setEditRecipient(null);
+    try {
+      const { data } = await api.lookupUser(editEmail.trim().toLowerCase());
+      setEditRecipient(data);
+    } catch (err) {
+      setEditError(err.message || 'Recipient not found.');
+    }
+  };
+
+  const saveTransferCorrection = async (event) => {
+    event.preventDefault();
+    if (!edit || editReason.trim().length < 10) return;
+    const changedEmail = editEmail.trim().toLowerCase() !== String(edit.toOwner?.email || '').toLowerCase();
+    if (changedEmail && !editRecipient) {
+      setEditError('Find and confirm the replacement recipient before saving this correction.');
+      return;
+    }
+    setEditBusy(true);
+    setEditError('');
+    try {
+      await api.updateTransfer(edit.id, {
+        ...(editRecipient ? { toOwnerId: editRecipient.id } : {}),
+        notes: editReason.trim(),
+      });
+      setEdit(null);
+      setEditRecipient(null);
+      setEditEmail('');
+      setEditReason('');
+      await refresh();
+    } catch (err) {
+      setEditError(err.message || 'Unable to update transfer record.');
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   return (
@@ -99,16 +157,40 @@ export default function TransfersPanel({ user }) {
         <p style={{ margin: '12px 0 0', color: '#94a3b8', fontSize: '0.78rem' }}>This platform is not Ardhisasa or a government registry and does not grant consent or replace legal advice. Confirm current requirements with the relevant land registry or a Kenyan conveyancing advocate.</p>
       </Card>
       {canCreate && (
-        <Card title="Initiate a transfer" subtitle="Seller accounts that are current parcel owners can initiate a transfer. The buyer must have an active account. A registrar must review it before ownership changes.">
+        <Card title={canCreateAsRegistry ? 'Open a transfer examination record' : 'Initiate a transfer'} subtitle={canCreateAsRegistry ? 'Select a parcel and its current registered owner, then identify the proposed recipient. Add the reason and supporting documents. This creates a pending record; it does not approve or change title.' : 'Seller accounts that are current parcel owners can initiate a transfer. The buyer must have an active account. A registrar must review it before ownership changes.'}>
           <form onSubmit={createTransfer} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.8rem' }}>
             <Field label="Parcel *" hint={parcels.length === 0 ? 'No parcels are visible to your account.' : undefined}>
-              <select style={inputStyle} required value={parcelId} onChange={(event) => setParcelId(event.target.value)}>
+              <select style={inputStyle} required value={parcelId} onChange={async (event) => {
+                const nextId = event.target.value;
+                setParcelId(nextId);
+                setCurrentOwners([]);
+                setFromOwnerId('');
+                if (canCreateAsRegistry && nextId) {
+                  try {
+                    const { data } = await api.parcelOwnerships(nextId);
+                    const owners = (data || []).filter((row) => row.isCurrent);
+                    setCurrentOwners(owners);
+                    if (owners.length === 1) setFromOwnerId(String(owners[0].ownerId));
+                  } catch (err) {
+                    setError(err.message || 'Unable to load the current proprietor.');
+                  }
+                }
+              }}>
                 <option value="">Select a parcel</option>
                 {parcels.map((parcel) => (
                   <option key={parcel.id} value={parcel.id}>{parcel.parcelNumber} ({parcel.status})</option>
                 ))}
               </select>
             </Field>
+            {canCreateAsRegistry && <>
+              <Field label="Current registered owner *">
+                <select style={inputStyle} required value={fromOwnerId} onChange={(event) => setFromOwnerId(event.target.value)} disabled={!currentOwners.length}>
+                  <option value="">{currentOwners.length ? 'Select the current owner' : 'Choose a parcel with a recorded current owner'}</option>
+                  {currentOwners.map((owner) => <option key={owner.id} value={owner.ownerId}>{owner.owner?.fullName || `Account ${owner.ownerId}`} · {owner.owner?.email || 'email unavailable'}</option>)}
+                </select>
+              </Field>
+              <Field label="Registrar reason *" hint="At least 10 characters; saved in the audit trail."><input style={inputStyle} required minLength={10} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why is this transfer record being opened?" /></Field>
+            </>}
             <Field label="Recipient email *">
               <div style={{ display: 'flex', gap: '6px' }}>
                 <input style={inputStyle} type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="recipient@example.test" />
@@ -116,7 +198,7 @@ export default function TransfersPanel({ user }) {
               </div>
             </Field>
             <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-              <Button type="submit" disabled={busy || !selectedParcel || !recipient}><Send size={14} /> {busy ? 'Sending…' : 'Request transfer'}</Button>
+              <Button type="submit" disabled={busy || !selectedParcel || !recipient || (canCreateAsRegistry && (!fromOwnerId || reason.trim().length < 10))}><Send size={14} /> {busy ? 'Sending…' : canCreateAsRegistry ? 'Open review record' : 'Request transfer'}</Button>
             </div>
           </form>
           {recipient && (
@@ -137,7 +219,7 @@ export default function TransfersPanel({ user }) {
 
       <Card
         title="Ownership transfers"
-        subtitle={canReview ? 'Review pending transfer requests. Approval updates ownership in the database and queues an on-chain anchoring event.' : 'Transfers you initiated or received.'}
+        subtitle={canReview ? 'Review the submitted transfer documents and ownership facts. Approval updates the application record and queues blockchain anchoring; it does not replace official registration.' : 'Transfers you initiated or received.'}
         actions={<Button variant="secondary" onClick={refresh}><RefreshCw size={14} /> Refresh</Button>}
       >
         {transfersResource.loading ? <Spinner label="Loading transfers…" /> : transfersResource.error ? <Notice tone="error">{transfersResource.error}</Notice> : (
@@ -154,7 +236,8 @@ export default function TransfersPanel({ user }) {
                 <td style={{ padding: '11px 14px', color: '#94a3b8', fontSize: '0.8rem' }}>{formatDate(row.createdAt)}</td>
                 <td style={{ padding: '11px 14px' }}>
                   {canReview && row.status === 'pending' ? (
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {canCreateAsRegistry && <Button variant="secondary" onClick={() => { setEdit(row); setEditEmail(row.toOwner?.email || ''); setEditRecipient(null); setEditReason(''); setEditError(''); }}><Pencil size={13} /> Correct</Button>}
                       <Button variant="success" onClick={() => setReview({ id: row.id, decision: 'approve', title: `Approve transfer of ${row.parcel?.parcelNumber || `#${row.parcelId}`}` })}><CheckCircle2 size={13} /> Approve</Button>
                       <Button variant="danger" onClick={() => setReview({ id: row.id, decision: 'reject', title: `Reject transfer of ${row.parcel?.parcelNumber || `#${row.parcelId}`}` })}><XCircle size={13} /> Reject</Button>
                     </div>
@@ -180,6 +263,19 @@ export default function TransfersPanel({ user }) {
         onClose={() => setReview(null)}
         onSubmit={submitReview}
       />
+      <Modal open={Boolean(edit)} title="Correct pending transfer record" onClose={() => !editBusy && setEdit(null)}>
+        {edit && <form onSubmit={saveTransferCorrection} style={{ display: 'grid', gap: 12 }}>
+          <Notice tone="info">Corrections apply only while a transfer is pending. The change and its reason are added to the audit trail, and both parties are notified.</Notice>
+          <Field label="Current parcel">{edit.parcel?.parcelNumber || `Parcel #${edit.parcelId}`}</Field>
+          <Field label="Proposed recipient email" hint="Leave empty to keep the existing recipient. Use Find to resolve a different active account.">
+            <div style={{ display: 'flex', gap: 7 }}><input style={inputStyle} type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} /><Button type="button" variant="secondary" onClick={lookupEditRecipient}>Find</Button></div>
+          </Field>
+          {editRecipient && <Notice tone="success">Replacement recipient: <strong>{editRecipient.fullName}</strong> ({editRecipient.email})</Notice>}
+          <Field label="Correction reason *" hint="At least 10 characters; required for the audit record."><textarea rows={4} required minLength={10} value={editReason} onChange={(event) => setEditReason(event.target.value)} style={{ ...inputStyle, resize: 'vertical' }} /></Field>
+          {editError && <Notice tone="error">{editError}</Notice>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><Button variant="ghost" onClick={() => setEdit(null)} disabled={editBusy}>Cancel</Button><Button type="submit" disabled={editBusy || editReason.trim().length < 10}>{editBusy ? 'Saving…' : 'Save audited correction'}</Button></div>
+        </form>}
+      </Modal>
     </div>
   );
 }

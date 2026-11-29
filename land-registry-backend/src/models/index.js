@@ -34,6 +34,7 @@ Ownership.belongsTo(User, { foreignKey: 'ownerId', as: 'owner' });
 Registration.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
 Registration.belongsTo(User, { foreignKey: 'applicantId', as: 'applicant' });
 Registration.belongsTo(User, { foreignKey: 'reviewedBy', as: 'reviewer' });
+Registration.hasMany(Document, { foreignKey: 'registrationId', as: 'documents' });
 
 // Transfers
 Transfer.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
@@ -41,10 +42,12 @@ Transfer.belongsTo(User, { foreignKey: 'fromOwnerId', as: 'fromOwner' });
 Transfer.belongsTo(User, { foreignKey: 'toOwnerId', as: 'toOwner' });
 Transfer.belongsTo(User, { foreignKey: 'initiatedBy', as: 'initiator' });
 Transfer.belongsTo(User, { foreignKey: 'reviewedBy', as: 'reviewer' });
+Transfer.hasMany(Document, { foreignKey: 'transferId', as: 'documents' });
 
 // Documents / audit / notifications
 Document.belongsTo(LandParcel, { foreignKey: 'parcelId', as: 'parcel' });
 Document.belongsTo(Registration, { foreignKey: 'registrationId', as: 'registration' });
+Document.belongsTo(Transfer, { foreignKey: 'transferId', as: 'transfer' });
 Document.belongsTo(User, { foreignKey: 'uploadedBy', as: 'uploader' });
 AuditLog.belongsTo(User, { foreignKey: 'actorId', as: 'actor' });
 Notification.belongsTo(User, { foreignKey: 'userId', as: 'user' });

@@ -145,14 +145,15 @@ function fileMimeType(file) {
   return ({ pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', tif: 'image/tiff', tiff: 'image/tiff' })[extension] || 'application/octet-stream';
 }
 
-async function uploadDocumentFile(resource, id, file) {
+async function uploadDocumentFile(resource, id, file, category = 'supporting') {
   const metadata = {
     originalName: file.name,
     mimeType: fileMimeType(file),
     sizeBytes: file.size,
     sha256: await sha256Base64(file),
+    category,
   };
-  const root = resource === 'parcel' ? `/parcels/${id}/documents` : `/registrations/${id}/documents`;
+  const root = resource === 'parcel' ? `/parcels/${id}/documents` : resource === 'registration' ? `/registrations/${id}/documents` : `/transfers/${id}/documents`;
 
   let ticket;
   try {
@@ -297,16 +298,21 @@ export const api = {
   getRegistration: (id) => request(`/registrations/${id}`, { auth: true }),
   reviewRegistration: (id, input) =>
     request(`/registrations/${id}/review`, { method: 'POST', body: input, auth: true }),
+  respondToRegistration: (id, response) =>
+    request(`/registrations/${id}/respond`, { method: 'POST', body: { response }, auth: true }),
 
   // Transfers
   createTransfer: (input) => request('/transfers', { method: 'POST', body: input, auth: true }),
   listTransfers: (query) => request('/transfers', { query, auth: true }),
   getTransfer: (id) => request(`/transfers/${id}`, { auth: true }),
+  updateTransfer: (id, input) => request(`/transfers/${id}`, { method: 'PATCH', body: input, auth: true }),
   reviewTransfer: (id, input) => request(`/transfers/${id}/review`, { method: 'POST', body: input, auth: true }),
+  listTransferDocuments: (id) => request(`/transfers/${id}/documents`, { auth: true }),
 
   // Documents
-  uploadDocument: (parcelId, file) => uploadDocumentFile('parcel', parcelId, file),
-  uploadDocumentToRegistration: (registrationId, file) => uploadDocumentFile('registration', registrationId, file),
+  uploadDocument: (parcelId, file, category) => uploadDocumentFile('parcel', parcelId, file, category),
+  uploadDocumentToRegistration: (registrationId, file, category) => uploadDocumentFile('registration', registrationId, file, category),
+  uploadDocumentToTransfer: (transferId, file, category) => uploadDocumentFile('transfer', transferId, file, category),
   listDocuments: (parcelId) => request(`/parcels/${parcelId}/documents`, { auth: true }),
   listRegistrationDocuments: (registrationId) =>
     request(`/registrations/${registrationId}/documents`, { auth: true }),
