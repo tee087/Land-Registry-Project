@@ -45,11 +45,11 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
-  const login = useCallback(async (email, password, mfaCode, captchaToken, rememberMe = false) => {
+  const login = useCallback(async (email, password, mfaCode, rememberMe = false) => {
     setError(null);
     setSessionExpired(false);
     try {
-      const { data } = await api.login({ email, password, rememberMe, ...(mfaCode ? { mfaCode } : {}), ...(captchaToken ? { captchaToken } : {}) });
+      const { data } = await api.login({ email, password, rememberMe, ...(mfaCode ? { mfaCode } : {}) });
       acceptSession(data);
       return data;
     } catch (err) {

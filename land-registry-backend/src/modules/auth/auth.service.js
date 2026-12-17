@@ -11,6 +11,7 @@ import { sendAuthLink } from '../../services/email.service.js';
 import { generateSecret, generateURI, verify as verifyTotp } from 'otplib';
 import { AppError } from '../../utils/responseHandler.js';
 import { verifyHuman } from '../../services/human-verification.service.js';
+import { recordAuditRequired } from '../../services/audit.service.js';
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const privilegedRoles = new Set(['registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'investigator', 'auditor']);
@@ -46,7 +47,15 @@ export async function register(input, sessionMetadata = {}) {
     return { accepted: true, verificationRequired: env.email.required, emailSent };
   }
   const passwordHash = await bcrypt.hash(input.password, env.auth.bcryptRounds);
-  const user = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, accountType: input.accountType, passwordHash, role: 'user', status: env.email.required ? 'pending' : 'active' });
+  const user = await User.sequelize.transaction(async (transaction) => {
+    const created = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, accountType: input.accountType, passwordHash, role: 'user', status: env.email.required ? 'pending' : 'active' }, { transaction });
+    await recordAuditRequired(
+      { user: { id: created.id }, id: sessionMetadata.requestId, ip: sessionMetadata.ip },
+      { action: 'auth.register', entityType: 'user', entityId: created.id, metadata: { accountType: created.accountType } },
+      transaction,
+    );
+    return created;
+  });
   if (env.email.required) {
     const emailSent = await issueAuthLink(user, 'email_verification', { awaitDelivery: true });
     return { user: publicUser(user), verificationRequired: true, emailSent };
@@ -55,7 +64,6 @@ export async function register(input, sessionMetadata = {}) {
   return { user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
 }
 export async function login(input, sessionMetadata = {}) {
-  await verifyHuman(input.captchaToken, 'login');
   const user = await User.unscoped().findOne({ where: { email: input.email }, attributes: ['id', 'fullName', 'email', 'phone', 'accountType', 'avatarKey', 'avatarMimeType', 'walletAddress', 'passwordHash', 'role', 'status', 'emailVerifiedAt', 'mfaSecretEncrypted', 'mfaEnabledAt', 'lastLoginAt', 'createdAt', 'updatedAt'] });
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   if (user.status !== 'active') throw new AppError('Your account is not active', 403, 'ACCOUNT_NOT_ACTIVE');
@@ -71,7 +79,7 @@ export async function login(input, sessionMetadata = {}) {
 }
 
 export async function googleAuth(input, sessionMetadata = {}) {
-  await verifyHuman(input.captchaToken, input.accountType ? 'register' : 'login');
+  if (input.accountType) await verifyHuman(input.captchaToken, 'register');
   if (!googleClient) throw new AppError('Google sign-in is not configured yet.', 503, 'GOOGLE_AUTH_UNAVAILABLE');
   let ticket;
   try {

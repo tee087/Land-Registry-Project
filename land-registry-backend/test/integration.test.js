@@ -133,6 +133,23 @@ test('end-to-end registry workflow over the real API and database', async (t) =>
   const investigatorToken = await login(investigator.email);
   const auditorToken = await login(auditor.email);
 
+  await t.test('public registration creates an audit event atomically', async () => {
+    const res = await request(app).post('/api/auth/register').send({
+      fullName: 'Registration Audit Integration',
+      email: email('registrationaudit'),
+      phone: '+254700123456',
+      accountType: 'buyer',
+      password: 'IntegrationPass2',
+    });
+    assert.equal(res.status, 201, res.text);
+    const user = res.body.data.user;
+    assert.ok(user?.id);
+    created.userIds.push(user.id);
+    const audit = await AuditLog.findOne({ where: { action: 'auth.register', entityId: user.id, actorId: user.id } });
+    assert.ok(audit, 'registration audit should exist for the newly created account');
+    assert.equal(audit.metadata.accountType, 'buyer');
+  });
+
   await t.test('profile update is audited and exposes wallet address', async () => {
     const res = await request(app)
       .patch('/api/users/me')

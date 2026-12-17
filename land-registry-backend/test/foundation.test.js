@@ -7,6 +7,7 @@ process.env.NODE_ENV = 'test';
 process.env.CORS_ORIGINS = 'http://localhost:5173';
 const { default: app } = await import('../src/app.js');
 const { sequelize } = await import('../src/config/database.js');
+const { loginSchema } = await import('../src/modules/auth/auth.validation.js');
 
 after(async () => {
   await sequelize.close();
@@ -21,6 +22,11 @@ test('GET /api/health returns the standard envelope (200 if DB up, 503 if down)'
   const info = res.status === 200 ? res.body.data : res.body.error.details;
   assert.equal(info.service, 'land-registry-backend');
   assert.ok(['up', 'down'].includes(info.checks.database));
+});
+
+test('sign-in accepts credentials without a Turnstile token and rejects a token field', () => {
+  assert.equal(loginSchema.safeParse({ email: 'user@example.test', password: 'correct-password' }).success, true);
+  assert.equal(loginSchema.safeParse({ email: 'user@example.test', password: 'correct-password', captchaToken: 'unused' }).success, false);
 });
 
 test('unknown routes return a structured 404', async () => {

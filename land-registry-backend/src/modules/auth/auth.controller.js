@@ -1,7 +1,7 @@
 import * as service from './auth.service.js';
 import { sendSuccess } from '../../utils/responseHandler.js';
 import { recordAudit } from '../../services/audit.service.js';
-const sessionMetadata = (req) => ({ userAgent: req.get('user-agent')?.slice(0, 500) || null });
+const sessionMetadata = (req) => ({ userAgent: req.get('user-agent')?.slice(0, 500) || null, requestId: req.id ?? null, ip: req.ip ?? null });
 export const register = async (req, res) => sendSuccess(res, { data: await service.register(req.body, sessionMetadata(req)), message: 'Account created', statusCode: 201 });
 export const login = async (req, res) => sendSuccess(res, { data: await service.login(req.body, sessionMetadata(req)), message: 'Login successful' });
 export const google = async (req, res) => sendSuccess(res, { data: await service.googleAuth(req.body, sessionMetadata(req)), message: 'Google sign-in successful' });

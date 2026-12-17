@@ -77,7 +77,7 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
             const session = await googleAuth({
               credential,
               ...(mode === 'register' ? { accountType: form.accountType } : {}),
-              ...(captchaToken ? { captchaToken } : {}),
+              ...(mode === 'register' && captchaToken ? { captchaToken } : {}),
               rememberMe,
             });
             if (session.mfaEnrollmentRequired) setNotice('Google sign-in is unavailable for privileged accounts. Sign in with your password and authenticator code.');
@@ -130,9 +130,9 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    const isAuthSubmit = mode === 'login' || mode === 'register' || mode === 'googleMfa';
+    const isAuthSubmit = mode === 'register';
     const captchaConfigured = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
-    if (isAuthSubmit && import.meta.env.PROD && !captchaConfigured) {
+    if (mode === 'register' && import.meta.env.PROD && !captchaConfigured) {
       setError('Human verification is not configured yet. Please try again later.');
       return;
     }
@@ -143,10 +143,10 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
     setBusy(true);
     try {
       if (mode === 'googleMfa') {
-        await googleAuth({ credential: pendingGoogleCredential, mfaCode: form.mfaCode, ...(captchaToken ? { captchaToken } : {}), rememberMe });
+        await googleAuth({ credential: pendingGoogleCredential, mfaCode: form.mfaCode, rememberMe });
         onClose();
       } else if (mode === 'login') {
-        const result = await login(form.email, form.password, form.mfaCode, captchaToken, rememberMe);
+        const result = await login(form.email, form.password, form.mfaCode, rememberMe);
         if (result.mfaEnrollmentRequired) setMode('mfaSetup');
         else onClose();
       } else if (mode === 'mfaSetup') {
@@ -443,11 +443,11 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
             </div>
           )}
 
-          {(mode === 'login' || mode === 'register' || mode === 'googleMfa') && import.meta.env.VITE_TURNSTILE_SITE_KEY && (
-            <TurnstileWidget action={mode === 'register' ? 'register' : 'login'} onToken={setCaptchaToken} resetSignal={captchaReset} />
+          {mode === 'register' && import.meta.env.VITE_TURNSTILE_SITE_KEY && (
+            <TurnstileWidget action="register" onToken={setCaptchaToken} resetSignal={captchaReset} />
           )}
-          {(mode === 'login' || mode === 'register') && import.meta.env.PROD && !import.meta.env.VITE_TURNSTILE_SITE_KEY && (
-            <p role="status" style={{ color: '#fbbf24', fontSize: '0.8rem', margin: 0 }}>Human verification is not configured. Sign in and registration will be unavailable until the site key is added.</p>
+          {mode === 'register' && import.meta.env.PROD && !import.meta.env.VITE_TURNSTILE_SITE_KEY && (
+            <p role="status" style={{ color: '#fbbf24', fontSize: '0.8rem', margin: 0 }}>Human verification is not configured. Registration will be unavailable until the site key is added.</p>
           )}
 
           {(mode === 'login' || mode === 'register') && import.meta.env.VITE_GOOGLE_CLIENT_ID && (
