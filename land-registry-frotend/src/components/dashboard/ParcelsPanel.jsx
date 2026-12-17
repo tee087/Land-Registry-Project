@@ -43,7 +43,7 @@ export default function ParcelsPanel({ user }) {
   const [examNotice, setExamNotice] = useState('');
   const [interestDraft, setInterestDraft] = useState({ interestType: 'encumbrance', description: '', reference: '', holder: '', amount: '', currency: 'KES', effectiveAt: '' });
 
-  const canManage = ['registrar', 'super_administrator'].includes(user?.role);
+  const canManage = ['registrar', 'administrator'].includes(user?.role);
   const jurisdictionResource = useResource(() => api.landJurisdictions(), `${user?.id}:parcel-jurisdictions`, { enabled: Boolean(user) });
   const jurisdictions = jurisdictionResource.data?.data || [];
   const selectedCounty = jurisdictions.find((row) => String(row.id) === String(form.countyId));

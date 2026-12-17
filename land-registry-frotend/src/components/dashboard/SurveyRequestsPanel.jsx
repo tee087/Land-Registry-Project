@@ -13,7 +13,7 @@ const REQUEST_TYPES = [
   ['cadastral_update', 'Cadastral information review'],
 ];
 
-const ADMIN_ROLES = ['administrator', 'system_administrator', 'super_administrator'];
+const ADMIN_ROLES = ['administrator'];
 const label = (value) => REQUEST_TYPES.find(([key]) => key === value)?.[1] || String(value || '').replaceAll('_', ' ');
 
 export default function SurveyRequestsPanel({ user }) {

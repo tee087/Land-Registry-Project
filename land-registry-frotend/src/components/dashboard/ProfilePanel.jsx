@@ -73,7 +73,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
   const canUseMfa = Boolean(user);
   const systemAccessLabel = user?.role === 'user'
     ? 'Standard account'
-    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Super administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'Admin', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
   const [sessions, setSessions] = useState([]);
   const [sessionsBusy, setSessionsBusy] = useState(false);
   const [sessionsError, setSessionsError] = useState('');
@@ -409,7 +409,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
           ['profile-preferences', 'Preferences'],
           ['profile-security', 'Security'],
           ['profile-account-deletion', 'Account deletion'],
-          ...(!['administrator', 'system_administrator', 'super_administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) ? [['profile-board-access', 'Board access']] : []),
+          ...(!['administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) ? [['profile-board-access', 'Board access']] : []),
         ].map(([sectionId, label]) => <button key={sectionId} type="button" onClick={() => scrollToProfileSection(sectionId)}>{label}</button>)}
       </nav>
 
@@ -593,7 +593,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
         {mfaNotice && <Notice tone="info" style={{ marginTop: '0.8rem' }}>{mfaNotice}</Notice>}
       </Card>
 
-      {!['administrator', 'system_administrator', 'super_administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) && (
+      {!['administrator', 'registrar', 'surveyor', 'land_control_board_member'].includes(user?.role) && (
         <Card id="profile-board-access" title="Board & reviewer access" subtitle="Submit appointment details for review. A request does not grant permissions or equal statutory Land Control Board appointment.">
           <form onSubmit={submitReviewerRequest} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.8rem' }}>
             <Field label="Request type *">

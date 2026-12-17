@@ -706,7 +706,7 @@ router.post(
       await recordAuditRequired(req, { action: 'registration.submit', entityType: 'registration', entityId: created.id, metadata: { parcelId: parcel.id, newParcelClaim: Boolean(input.parcel), parcelNumber: parcel.parcelNumber } }, transaction);
       return { registration: created, parcelId: parcel.id, newParcelClaim: Boolean(input.parcel) };
     });
-    const reviewers = await User.findAll({ where: { role: { [Op.in]: ['registrar', 'super_administrator'] }, status: 'active' }, attributes: ['id'] });
+    const reviewers = await User.findAll({ where: { role: { [Op.in]: ['registrar', 'administrator'] }, status: 'active' }, attributes: ['id'] });
     await Promise.all(reviewers.map(({ id }) => notify(id, {
       type: 'registration',
       title: 'Property verification request',
@@ -948,7 +948,7 @@ router.post(
   '/transfers',
   authorize('transfer:create'),
   asyncHandler(async (req, res) => {
-    const registrarInitiated = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(req.user.role);
+    const registrarInitiated = ['registrar', 'administrator'].includes(req.user.role);
     if (!registrarInitiated && req.user.accountType === 'buyer') {
       throw new AppError('Buyer accounts cannot initiate a sale transfer. The current owner must submit it.', 403, 'SELLER_ACCOUNT_REQUIRED');
     }

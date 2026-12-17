@@ -38,7 +38,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
       where: { userId: user.id, appointmentStatus: 'active', startsAt: { [Op.gt]: today }, [Op.or]: [{ endsAt: null }, { endsAt: { [Op.gte]: today } }] }, attributes: ['id'],
     }));
   }
-  const assignmentBackedRole = ['registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator'];
+  const assignmentBackedRole = ['registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor'];
   let roleAssignmentActive = true;
   let roleAssignmentFuture = false;
   if (assignmentBackedRole.includes(user.role)) {
@@ -71,7 +71,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     // Future-dated appointment: allow ordinary user functions until it starts.
     user.setDataValue('role', 'user');
   }
-  if (env.isProduction && ['registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'investigator', 'auditor'].includes(user.role) && !user.mfaEnabledAt && !req.path.startsWith('/mfa/')) {
+  if (env.isProduction && ['registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'administrator', 'investigator', 'auditor'].includes(user.role) && !user.mfaEnabledAt && !req.path.startsWith('/mfa/')) {
     throw new AppError('Complete authenticator enrollment to use this privileged account', 403, 'MFA_ENROLLMENT_REQUIRED');
   }
   req.user = user;

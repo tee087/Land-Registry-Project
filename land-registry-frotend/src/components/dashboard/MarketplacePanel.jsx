@@ -19,7 +19,7 @@ export default function MarketplacePanel({ user }) {
   const [notice, setNotice] = useState('');
   const buyer = user?.role === 'user' && ['buyer', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
   const seller = user?.role === 'user' && ['seller', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
-  const isStaff = ['registrar', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const isStaff = ['registrar', 'administrator'].includes(user?.role);
   const listingsResource = useResource(() => api.marketplaceListings({ ...filters, limit: 18 }), `${user?.id}:market:${version}`, { enabled: Boolean(user) });
   const mineResource = useResource(() => api.myMarketplaceListings(), `${user?.id}:market-mine:${version}`, { enabled: Boolean(user) });
   const offersResource = useResource(() => api.marketplaceOfferInbox(), `${user?.id}:offers:${version}`, { enabled: Boolean(user) });

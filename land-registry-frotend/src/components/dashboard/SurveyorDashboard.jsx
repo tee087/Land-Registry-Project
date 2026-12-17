@@ -14,7 +14,7 @@ export default function SurveyorDashboard({ user, onNavigate, onOpenGIS }) {
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <Card title="Surveyor workspace" subtitle="Your assigned survey cases, parcel references, and professional review activity. Appointment access is controlled by the system administrator.">
+      <Card title="Surveyor workspace" subtitle="Your assigned survey cases, parcel references, and professional review activity. Appointment access is controlled by the Admin.">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 12 }}>
           <Button onClick={() => onNavigate('surveys')}><ClipboardCheck size={15} /> Open survey queue</Button>
           <Button variant="secondary" onClick={onOpenGIS}><MapPinned size={15} /> Open GIS map</Button>

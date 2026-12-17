@@ -18,8 +18,8 @@ export default function AuthorityConfigurationPanel({ user }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [removing, setRemoving] = useState(null);
-  const resource = useResource(() => api.boardConfiguration(), `${user?.id}:authority-configuration:${version}`, { enabled: user?.role === 'super_administrator' });
-  const usersResource = useResource(() => api.listUsers({ page: 1, limit: 100 }), `${user?.id}:authority-users`, { enabled: user?.role === 'super_administrator' });
+  const resource = useResource(() => api.boardConfiguration(), `${user?.id}:authority-configuration:${version}`, { enabled: user?.role === 'administrator' });
+  const usersResource = useResource(() => api.listUsers({ page: 1, limit: 100 }), `${user?.id}:authority-users`, { enabled: user?.role === 'administrator' });
   const counties = resource.data?.data ?? EMPTY_LIST;
   const subCounties = useMemo(() => counties.flatMap((county) => (county.subCounties || []).map((row) => ({ ...row, county }))), [counties]);
   const areas = useMemo(() => subCounties.flatMap((subCounty) => (subCounty.landControlAreas || []).map((row) => ({ ...row, subCounty }))), [subCounties]);
@@ -42,14 +42,14 @@ export default function AuthorityConfigurationPanel({ user }) {
     finally { setRemoving(null); }
   };
 
-  if (user?.role !== 'super_administrator') return <Notice tone="error">Only a Super Administrator can configure authority jurisdictions and appointments.</Notice>;
+  if (user?.role !== 'administrator') return <Notice tone="error">Only an Admin can configure authority jurisdictions and appointments.</Notice>;
 
   return <div style={{ display: 'grid', gap: '1rem' }}>
     {error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
     <Card title="Authority and jurisdiction administration" subtitle="Build the jurisdiction hierarchy and record the authority evidence for each appointment. Creating a user account alone never grants authority.">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '.7rem', color: '#b8c8da', fontSize: '.84rem' }}>
-        <div><strong>Super Admin</strong><p>Controls authority appointments, jurisdiction configuration, and privileged-role assignment.</p></div>
-        <div><strong>System Admin</strong><p>Handles operational account, support, and service tasks. Cannot appoint professional or Board roles.</p></div>
+        <div><strong>Admin</strong><p>Controls authority appointments, jurisdiction configuration, and privileged-role assignment.</p></div>
+        <div><strong>Admin</strong><p>Handles operational account, support, and service tasks. Cannot appoint professional or Board roles.</p></div>
         <div><strong>Land Control Board</strong><p>Access is restricted to active, dated appointments and referred cases in the Board’s Land Control Area.</p></div>
       </div>
     </Card>

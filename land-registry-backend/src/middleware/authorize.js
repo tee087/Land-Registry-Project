@@ -11,11 +11,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // Board members receive parcel/transfer information only through an
   // application linked to their active Board appointment.
   land_control_board_member: ['profile:read', 'board:review'],
-  administrator: ['profile:read', 'land:read', 'registration:read', 'transfer:read', 'document:read', 'document:read:case', 'audit:read'],
   // Operational administration deliberately excludes registry decisions and
-  // professional appointment powers. Super Admin routes use role checks.
-  system_administrator: ['profile:read', 'land:read', 'registration:read', 'transfer:read', 'document:read', 'document:read:case', 'survey:request', 'audit:read'],
-  super_administrator: ['*'],
+  administrator: ['*'],
   investigator: ['profile:read', 'land:read', 'investigation:read', 'investigation:update', 'document:read:case'],
   auditor: ['profile:read', 'audit:read', 'land:read', 'registration:read', 'transfer:read'],
 });

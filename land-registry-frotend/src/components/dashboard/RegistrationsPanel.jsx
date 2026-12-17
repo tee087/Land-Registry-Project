@@ -21,8 +21,8 @@ export default function RegistrationsPanel({ user }) {
   const [documentCategory, setDocumentCategory] = useState('title');
   const [uploadBusy, setUploadBusy] = useState(false);
 
-  const canCreate = ['user', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
-  const canReview = ['registrar', 'super_administrator'].includes(user?.role);
+  const canCreate = ['user', 'administrator'].includes(user?.role);
+  const canReview = ['registrar', 'administrator'].includes(user?.role);
 
   const { data, loading, error, reload } = useResource(
     () => api.listRegistrations(),

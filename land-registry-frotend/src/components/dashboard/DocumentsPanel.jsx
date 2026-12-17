@@ -25,7 +25,7 @@ export default function DocumentsPanel({ user }) {
   const [notice, setNotice] = useState(null);
   const [verification, setVerification] = useState({});
 
-  const canUpload = ['user', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const canUpload = ['user', 'administrator'].includes(user?.role);
 
   const parcelsResource = useResource(
     () => api.listParcels({ limit: 100 }),

@@ -13,7 +13,7 @@ export default function ValuationsPanel({ user }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const isReviewer = ['registrar', 'system_administrator', 'super_administrator'].includes(user?.role);
+  const isReviewer = ['registrar', 'administrator'].includes(user?.role);
   const resource = useResource(() => api.listValuations(), `${user?.id}:valuations:${version}`, { enabled: Boolean(user) });
   const parcelResource = useResource(() => api.listParcels({ limit: 100 }), `${user?.id}:valuation-parcels`, { enabled: Boolean(user) });
   const rows = resource.data?.data || [];
@@ -41,7 +41,7 @@ export default function ValuationsPanel({ user }) {
       <form onSubmit={create} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(185px,1fr))', gap: '.75rem', alignItems: 'end' }}>
         <Field label="Verified parcel"><select required style={inputStyle} value={form.parcelId} onChange={(event) => setForm({ ...form, parcelId: event.target.value })}><option value="">Select parcel</option>{parcels.map((parcel) => <option key={parcel.id} value={parcel.id}>{parcel.parcelNumber} · {parcel.county}</option>)}</select></Field>
         <Field label="Value (KES)"><input required type="number" min="1" style={inputStyle} value={form.valueKes} onChange={(event) => setForm({ ...form, valueKes: event.target.value })} /></Field>
-        <Field label="Method"><select style={inputStyle} value={form.method} onChange={(event) => setForm({ ...form, method: event.target.value })}>{user?.role === 'registered_valuer' && <option value="registered_appraisal">Registered appraisal</option>}{['registrar', 'super_administrator'].includes(user?.role) && <><option value="administrative">Administrative record</option><option value="comparable_sales">Comparable sales</option></>}{user?.role === 'user' && <option value="owner_estimate">Owner estimate</option>}</select></Field>
+        <Field label="Method"><select style={inputStyle} value={form.method} onChange={(event) => setForm({ ...form, method: event.target.value })}>{user?.role === 'registered_valuer' && <option value="registered_appraisal">Registered appraisal</option>}{['registrar', 'administrator'].includes(user?.role) && <><option value="administrative">Administrative record</option><option value="comparable_sales">Comparable sales</option></>}{user?.role === 'user' && <option value="owner_estimate">Owner estimate</option>}</select></Field>
         <Field label="Source"><input required minLength={5} maxLength={255} style={inputStyle} value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} placeholder="Report or source reference" /></Field>
         {form.method === 'registered_appraisal' && <Field label="Valuer credential/reference"><input required style={inputStyle} value={form.valuerReference} onChange={(event) => setForm({ ...form, valuerReference: event.target.value })} /></Field>}
         <Field label="Effective date"><input required type="date" style={inputStyle} value={form.effectiveDate} onChange={(event) => setForm({ ...form, effectiveDate: event.target.value })} /></Field>
