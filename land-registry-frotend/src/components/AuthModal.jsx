@@ -248,7 +248,8 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '1rem',
+        padding: 'max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left))',
+        overflowY: 'auto',
       }}
     >
       <div
@@ -258,12 +259,15 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
         aria-label={mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : mode === 'verify' ? 'Verify email' : mode === 'forgot' ? 'Recover account' : mode === 'reset' ? 'Reset password' : mode === 'googlePhone' ? 'Complete your profile' : mode === 'googleMfa' ? 'Authenticator verification' : 'Authenticator setup'}
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: '100%',
-          maxWidth: mode === 'verify' ? '480px' : '420px',
+          width: 'min(100%, 560px)',
+          maxWidth: '560px',
+          maxHeight: 'calc(100dvh - 1rem)',
+          overflowY: 'auto',
+          boxSizing: 'border-box',
           background: 'rgba(15, 23, 42, 0.98)',
           border: '1px solid rgba(56, 189, 248, 0.3)',
-          borderRadius: '16px',
-          padding: '1.5rem',
+          borderRadius: '4px',
+          padding: 'clamp(0.85rem, 3vw, 1.5rem)',
           boxShadow: '0 20px 60px rgba(0, 0, 0, 0.6)',
         }}
       >
