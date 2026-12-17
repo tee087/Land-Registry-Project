@@ -53,6 +53,9 @@ const publicProfile = (user) => ({
   fullName: user.fullName,
   email: user.email,
   phone: user.phone,
+  nationalId: user.nationalId ?? null,
+  kraPin: user.kraPin ?? null,
+  residentialAddress: user.residentialAddress ?? null,
   accountType: user.accountType,
   hasAvatar: Boolean(user.avatarKey),
   walletAddress: user.walletAddress ?? null,
@@ -130,9 +133,16 @@ router.post('/me/reviewer-access-request', reviewerRequestLimiter, validate(revi
 
 router.patch('/me', validate(updateProfileSchema), asyncHandler(async (req, res) => {
   // Users may edit profile fields only; role/status are reserved for administrators.
-  const { fullName, phone, walletAddress } = req.body;
+  const { fullName, phone, nationalId, kraPin, residentialAddress, walletAddress } = req.body;
+  if ((nationalId !== undefined && nationalId !== req.user.nationalId && await User.findOne({ where: { nationalId } }))
+    || (kraPin !== undefined && kraPin.toUpperCase() !== req.user.kraPin && await User.findOne({ where: { kraPin: { [Op.iLike]: kraPin } } }))) {
+    throw new AppError('That National ID or KRA PIN is already registered.', 409, 'IDENTITY_ALREADY_REGISTERED');
+  }
   if (fullName !== undefined) req.user.fullName = fullName;
   if (phone !== undefined) req.user.phone = phone;
+  if (nationalId !== undefined) req.user.nationalId = nationalId;
+  if (kraPin !== undefined) req.user.kraPin = kraPin;
+  if (residentialAddress !== undefined) req.user.residentialAddress = residentialAddress;
   if (walletAddress !== undefined) req.user.walletAddress = walletAddress;
   await req.user.save();
   await recordAudit(req, {
@@ -224,6 +234,9 @@ router.post('/account-deletion-requests/:id/review', authorizeRoles(...ADMIN_ROL
       target.fullName = `Deleted account ${target.id}`;
       target.email = `deleted-${target.id}-${crypto.randomUUID()}@account.invalid`;
       target.phone = null;
+      target.nationalId = null;
+      target.kraPin = null;
+      target.residentialAddress = null;
       target.walletAddress = null;
       target.passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), env.auth.bcryptRounds);
       target.avatarKey = null;

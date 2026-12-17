@@ -41,7 +41,7 @@ async function normalizeProfileImage(file) {
 const KENYA_COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa', 'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi', 'Kirinyaga', 'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu', 'Machakos', 'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa', 'Murang’a', 'Nairobi', 'Nakuru', 'Nandi', 'Narok', 'Nyamira', 'Nyandarua', 'Nyeri', 'Samburu', 'Siaya', 'Taita-Taveta', 'Tana River', 'Tharaka-Nithi', 'Trans Nzoia', 'Turkana', 'Uasin Gishu', 'Vihiga', 'Wajir', 'West Pokot'];
 
 export default function ProfilePanel({ user, refreshUser, walletAccount, onConnectWallet, theme = 'dark', setTheme, density = 'comfortable', setDensity, onLogout, onRequestModeChange, modeBusy = false, modeError = '', modeErrorReference = '', modeNotice = '', modeRequest = null }) {
-  const [form, setForm] = useState({ fullName: '', phone: '', accountType: 'buyer', walletAddress: '' });
+  const [form, setForm] = useState({ fullName: '', phone: '', nationalId: '', kraPin: '', residentialAddress: '', accountType: 'buyer', walletAddress: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -83,7 +83,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [deletionError, setDeletionError] = useState('');
   const [deletionNotice, setDeletionNotice] = useState('');
-  const completionItems = [Boolean(user?.fullName), Boolean(user?.emailVerifiedAt), Boolean(user?.phone), Boolean(user?.hasAvatar)];
+  const completionItems = [Boolean(user?.fullName), Boolean(user?.emailVerifiedAt), Boolean(user?.phone), Boolean(user?.nationalId), Boolean(user?.kraPin), Boolean(user?.residentialAddress), Boolean(user?.hasAvatar)];
   const completion = Math.round((completionItems.filter(Boolean).length / completionItems.length) * 100);
   const formatProfileDate = (value) => value ? new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium' }).format(new Date(value)) : 'Not available';
 
@@ -95,6 +95,9 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
       setForm({
         fullName: user.fullName || '',
         phone: user.phone || '',
+        nationalId: user.nationalId || '',
+        kraPin: user.kraPin || '',
+        residentialAddress: user.residentialAddress || '',
         accountType: user.accountType || 'buyer',
         walletAddress: user.walletAddress || '',
       });
@@ -178,6 +181,9 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
       const payload = {
         fullName: form.fullName,
         phone: form.phone.trim() || null,
+        nationalId: form.nationalId.trim(),
+        kraPin: form.kraPin.trim().toUpperCase(),
+        residentialAddress: form.residentialAddress.trim(),
         walletAddress: form.walletAddress.trim() || null,
       };
       await api.updateProfile(payload);
@@ -434,7 +440,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
           <div className="lrc-profile-completion">
             <div><span>Profile completion</span><strong>{completion}%</strong></div>
             <div className="lrc-profile-progress" role="progressbar" aria-label="Profile completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={completion}><span style={{ width: `${completion}%` }} /></div>
-            <small>{completionItems.filter(Boolean).length} of 4 profile details complete</small>
+            <small>{completionItems.filter(Boolean).length} of 7 profile details complete</small>
           </div>
         </div>
         {avatarError && <Notice tone="error" style={{ marginBottom: '0.8rem' }}>{avatarError}</Notice>}
@@ -449,6 +455,15 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
           </Field>
           <Field label="Phone">
             <input style={inputStyle} type="tel" autoComplete="tel" pattern="\+?[0-9]{9,15}" title="Use digits only: 0712345678 or +254712345678." value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="+254712345678" />
+          </Field>
+          <Field label="National ID number *">
+            <input style={inputStyle} inputMode="numeric" pattern="[0-9]{7,8}" minLength={7} maxLength={8} value={form.nationalId} onChange={(event) => setForm({ ...form, nationalId: event.target.value })} required />
+          </Field>
+          <Field label="KRA PIN *">
+            <input style={inputStyle} autoCapitalize="characters" pattern="[A-Za-z][0-9]{9}[A-Za-z]" maxLength={11} value={form.kraPin} onChange={(event) => setForm({ ...form, kraPin: event.target.value })} required />
+          </Field>
+          <Field label="Residential address *" style={{ gridColumn: 'span 2' }}>
+            <textarea style={inputStyle} minLength={5} maxLength={500} autoComplete="street-address" value={form.residentialAddress} onChange={(event) => setForm({ ...form, residentialAddress: event.target.value })} required />
           </Field>
           <Field label="Email address" hint="Email changes are managed by account support.">
             <input style={inputStyle} type="email" value={user?.email || ''} readOnly aria-readonly="true" />

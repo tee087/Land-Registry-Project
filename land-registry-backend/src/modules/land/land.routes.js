@@ -665,6 +665,9 @@ router.post(
         parcel = await LandParcel.findByPk(input.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
       }
       if (!parcel) throw new AppError('Parcel not found', 404, 'PARCEL_NOT_FOUND');
+      if (!req.user.nationalId || !req.user.kraPin || !req.user.residentialAddress) {
+        throw new AppError('Complete your National ID, KRA PIN and residential address in your profile before submitting land for registration.', 422, 'REGISTRATION_PROFILE_INCOMPLETE');
+      }
       if (parcel.status === 'frozen' || parcel.status === 'archived') throw new AppError('Parcel is not open for registration', 409, 'PARCEL_NOT_OPEN');
       const currentOwnership = await Ownership.findOne({
         where: { parcelId: parcel.id, isCurrent: true },
@@ -687,6 +690,13 @@ router.post(
           ownershipDeclaration: true,
           declarationAcceptedAt: new Date().toISOString(),
           submissionType: input.parcel ? 'new_parcel_claim' : 'existing_parcel_claim',
+          applicantIdentity: {
+            fullName: req.user.fullName,
+            nationalId: req.user.nationalId,
+            kraPin: req.user.kraPin,
+            phone: req.user.phone,
+            residentialAddress: req.user.residentialAddress,
+          },
         },
       }, { transaction });
       if (['unverified', 'rejected'].includes(parcel.verificationStatus)) {

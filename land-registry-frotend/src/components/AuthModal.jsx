@@ -42,6 +42,9 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
     fullName: '',
     email: sessionStorage.getItem('lrc.verificationEmail') || '',
     phone: '',
+    nationalId: '',
+    kraPin: '',
+    residentialAddress: '',
     password: '',
     confirmPassword: '',
     mfaCode: '',
@@ -77,6 +80,7 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
             const session = await googleAuth({
               credential,
               ...(mode === 'register' ? { accountType: form.accountType } : {}),
+              ...(mode === 'register' ? { phone: form.phone.trim(), nationalId: form.nationalId.trim(), kraPin: form.kraPin.trim().toUpperCase(), residentialAddress: form.residentialAddress.trim() } : {}),
               ...(mode === 'register' && captchaToken ? { captchaToken } : {}),
               rememberMe,
             });
@@ -113,7 +117,7 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
       script.addEventListener('load', renderGoogleButton, { once: true });
     }
     return () => { cancelled = true; script?.removeEventListener('load', renderGoogleButton); };
-  }, [open, mode, form.accountType, form.phone, captchaToken, rememberMe, googleAuth, setError, onClose]);
+  }, [open, mode, form.accountType, form.phone, form.nationalId, form.kraPin, form.residentialAddress, captchaToken, rememberMe, googleAuth, setError, onClose]);
 
   if (!open) return null;
 
@@ -189,6 +193,9 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
           email: form.email,
           password: form.password,
           phone: form.phone.trim(),
+          nationalId: form.nationalId.trim(),
+          kraPin: form.kraPin.trim().toUpperCase(),
+          residentialAddress: form.residentialAddress.trim(),
           accountType: form.accountType,
           ...(captchaToken ? { captchaToken } : {}),
         };
@@ -334,6 +341,13 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
             </div>
           )}
 
+          {mode === 'register' && <>
+            <div><label style={labelStyle}>Registered phone number</label><input style={inputStyle} type="tel" autoComplete="tel" pattern="\+?[0-9]{9,15}" title="Enter 9–15 digits, optionally starting with +." value={form.phone} onChange={update('phone')} required placeholder="+254712345678" /></div>
+            <div><label style={labelStyle}>National ID number</label><input style={inputStyle} inputMode="numeric" pattern="[0-9]{7,8}" minLength={7} maxLength={8} autoComplete="off" value={form.nationalId} onChange={update('nationalId')} required placeholder="7 or 8 digit National ID" /></div>
+            <div><label style={labelStyle}>KRA PIN</label><input style={inputStyle} autoCapitalize="characters" pattern="[A-Za-z][0-9]{9}[A-Za-z]" maxLength={11} value={form.kraPin} onChange={update('kraPin')} required placeholder="A123456789Z" /></div>
+            <div><label style={labelStyle}>Residential address</label><textarea style={inputStyle} minLength={5} maxLength={500} autoComplete="street-address" value={form.residentialAddress} onChange={update('residentialAddress')} required placeholder="Your residential address" /></div>
+          </>}
+
           {mode === 'googleMfa' && <div><p style={{ color: '#cbd5e1', lineHeight: 1.6, margin: 0 }}>Enter the current six-digit code from your authenticator app to continue with Google.</p><label style={labelStyle}>Authenticator app code</label><input style={{ ...inputStyle, textAlign: 'center', letterSpacing: '0.45rem', fontSize: '1.2rem' }} inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6} value={form.mfaCode} onChange={update('mfaCode')} required /></div>}
 
           {mode !== 'reset' && mode !== 'mfaSetup' && mode !== 'googlePhone' && mode !== 'googleMfa' && <div>
@@ -454,7 +468,7 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
             <>
               <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#94a3b8', fontSize: '0.75rem' }}><span style={{ height: 1, flex: 1, background: 'rgba(148,163,184,.35)' }} />OR CONTINUE WITH<span style={{ height: 1, flex: 1, background: 'rgba(148,163,184,.35)' }} /></div>
               <div ref={googleButtonRef} style={{ display: 'flex', justifyContent: 'center', minHeight: 42 }} />
-              {mode === 'register' && <p style={{ color: '#94a3b8', fontSize: '0.72rem', margin: 0, textAlign: 'center' }}>Choose your account type to register. You’ll add your phone number after Google sign-in.</p>}
+              {mode === 'register' && <p style={{ color: '#94a3b8', fontSize: '0.72rem', margin: 0, textAlign: 'center' }}>Your phone number and identity details are saved to your profile so land registration can autofill them.</p>}
             </>
           )}
 

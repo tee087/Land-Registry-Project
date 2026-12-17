@@ -117,6 +117,10 @@ export default function RegistrationsPanel({ user }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {canCreate && (
         <Card title="Submit land for verification" subtitle="A submission stays unverified and off the marketplace until Registrar review. A registry claim does not itself grant ownership.">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.6rem', marginBottom: '.9rem', padding: '.8rem', borderRadius: 8, background: 'rgba(2,6,23,.45)' }}>
+            <strong style={{ gridColumn: '1 / -1', color: '#7dd3fc', fontSize: '.82rem' }}>Applicant identity (autofilled from your account)</strong>
+            {[['Name', user?.fullName], ['National ID', user?.nationalId], ['KRA PIN', user?.kraPin], ['Phone', user?.phone], ['Residential address', user?.residentialAddress]].map(([label, value]) => <div key={label} style={{ color: '#cbd5e1', fontSize: '.82rem' }}><span style={{ color: '#94a3b8' }}>{label}: </span>{value || <span style={{ color: '#fca5a5' }}>Add this in your profile before you submit</span>}</div>)}
+          </div>
           <form onSubmit={lookupParcel} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <input
               style={{ ...inputStyle, flex: '1 1 240px' }}

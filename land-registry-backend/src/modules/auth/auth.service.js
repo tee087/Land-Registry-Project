@@ -27,7 +27,7 @@ function decryptSecret(value) {
   decipher.setAuthTag(Buffer.from(tag, 'hex'));
   return Buffer.concat([decipher.update(Buffer.from(data, 'hex')), decipher.final()]).toString('utf8');
 }
-const publicUser = (user) => ({ id: user.id, fullName: user.fullName, email: user.email, phone: user.phone, accountType: user.accountType, hasAvatar: Boolean(user.avatarKey), walletAddress: user.walletAddress ?? null, role: user.role, status: user.status, emailVerifiedAt: user.emailVerifiedAt, mfaEnabled: Boolean(user.mfaEnabledAt), createdAt: user.createdAt, lastLoginAt: user.lastLoginAt });
+const publicUser = (user) => ({ id: user.id, fullName: user.fullName, email: user.email, phone: user.phone, nationalId: user.nationalId ?? null, kraPin: user.kraPin ?? null, residentialAddress: user.residentialAddress ?? null, accountType: user.accountType, hasAvatar: Boolean(user.avatarKey), walletAddress: user.walletAddress ?? null, role: user.role, status: user.status, emailVerifiedAt: user.emailVerifiedAt, mfaEnabled: Boolean(user.mfaEnabledAt), createdAt: user.createdAt, lastLoginAt: user.lastLoginAt });
 function accessToken(user, sessionId) {
   return jwt.sign({ role: user.role, sid: sessionId }, env.auth.accessSecret, { subject: String(user.id), expiresIn: env.auth.accessTtl, issuer: 'land-registry-api', audience: 'land-registry-client' });
 }
@@ -46,9 +46,11 @@ export async function register(input, sessionMetadata = {}) {
       : false;
     return { accepted: true, verificationRequired: env.email.required, emailSent };
   }
+  const duplicateIdentity = await User.findOne({ where: { [Op.or]: [{ nationalId: input.nationalId }, { kraPin: input.kraPin }] } });
+  if (duplicateIdentity) throw new AppError('That National ID or KRA PIN is already registered.', 409, 'IDENTITY_ALREADY_REGISTERED');
   const passwordHash = await bcrypt.hash(input.password, env.auth.bcryptRounds);
   const user = await User.sequelize.transaction(async (transaction) => {
-    const created = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, accountType: input.accountType, passwordHash, role: 'user', status: env.email.required ? 'pending' : 'active' }, { transaction });
+    const created = await User.create({ fullName: input.fullName, email: input.email, phone: input.phone, nationalId: input.nationalId, kraPin: input.kraPin, residentialAddress: input.residentialAddress, accountType: input.accountType, passwordHash, role: 'user', status: env.email.required ? 'pending' : 'active' }, { transaction });
     await recordAuditRequired(
       { user: { id: created.id }, id: sessionMetadata.requestId, ip: sessionMetadata.ip },
       { action: 'auth.register', entityType: 'user', entityId: created.id, metadata: { accountType: created.accountType } },
@@ -64,7 +66,7 @@ export async function register(input, sessionMetadata = {}) {
   return { user: publicUser(user), accessToken: accessToken(user, session.sessionId), refreshToken: session.token, tokenType: 'Bearer', expiresIn: env.auth.accessTtl };
 }
 export async function login(input, sessionMetadata = {}) {
-  const user = await User.unscoped().findOne({ where: { email: input.email }, attributes: ['id', 'fullName', 'email', 'phone', 'accountType', 'avatarKey', 'avatarMimeType', 'walletAddress', 'passwordHash', 'role', 'status', 'emailVerifiedAt', 'mfaSecretEncrypted', 'mfaEnabledAt', 'lastLoginAt', 'createdAt', 'updatedAt'] });
+  const user = await User.unscoped().findOne({ where: { email: input.email }, attributes: ['id', 'fullName', 'email', 'phone', 'nationalId', 'kraPin', 'residentialAddress', 'accountType', 'avatarKey', 'avatarMimeType', 'walletAddress', 'passwordHash', 'role', 'status', 'emailVerifiedAt', 'mfaSecretEncrypted', 'mfaEnabledAt', 'lastLoginAt', 'createdAt', 'updatedAt'] });
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   if (user.status !== 'active') throw new AppError('Your account is not active', 403, 'ACCOUNT_NOT_ACTIVE');
   if (env.email.required && !user.emailVerifiedAt) throw new AppError('Verify your email before signing in', 403, 'EMAIL_NOT_VERIFIED');
@@ -97,10 +99,16 @@ export async function googleAuth(input, sessionMetadata = {}) {
     if (!input.accountType) {
       throw new AppError('Choose an account type to finish Google registration.', 422, 'GOOGLE_REGISTRATION_DETAILS_REQUIRED');
     }
+    if (!input.phone || !input.nationalId || !input.kraPin || !input.residentialAddress) {
+      throw new AppError('Phone, National ID, KRA PIN and residential address are required to create an account.', 422, 'GOOGLE_REGISTRATION_DETAILS_REQUIRED');
+    }
     user = await User.create({
       fullName: String(identity.name || identity.email).slice(0, 120),
       email: identity.email.toLowerCase(),
-      phone: input.phone || null,
+      phone: input.phone,
+      nationalId: input.nationalId,
+      kraPin: input.kraPin,
+      residentialAddress: input.residentialAddress,
       accountType: input.accountType,
       passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('base64url'), env.auth.bcryptRounds),
       role: 'user', status: 'active', emailVerifiedAt: new Date(),

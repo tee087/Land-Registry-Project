@@ -8,12 +8,15 @@ export const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(190).transform((v) => v.toLowerCase()),
   phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/),
+  nationalId: z.string().trim().regex(/^\d{7,8}$/, 'Enter a 7 or 8 digit Kenyan National ID'),
+  kraPin: z.string().trim().toUpperCase().regex(/^[A-Z]\d{9}[A-Z]$/, 'Enter a valid KRA PIN'),
+  residentialAddress: z.string().trim().min(5).max(500),
   accountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor', 'broker']),
   captchaToken: z.string().min(1).max(2048).optional(),
   password,
 }).strict();
 export const loginSchema = z.object({ email: z.string().trim().email().transform((v) => v.toLowerCase()), password: z.string().min(1).max(128), mfaCode: z.string().regex(/^\d{6}$/).optional(), rememberMe: z.boolean().optional() }).strict();
-export const googleAuthSchema = z.object({ credential: z.string().min(20).max(8192), accountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor', 'broker']).optional(), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional(), captchaToken: z.string().min(1).max(2048).optional(), rememberMe: z.boolean().optional() }).strict();
+export const googleAuthSchema = z.object({ credential: z.string().min(20).max(8192), accountType: z.enum(['buyer', 'seller', 'buyer_seller', 'investor', 'broker']).optional(), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/).optional(), nationalId: z.string().trim().regex(/^\d{7,8}$/).optional(), kraPin: z.string().trim().toUpperCase().regex(/^[A-Z]\d{9}[A-Z]$/).optional(), residentialAddress: z.string().trim().min(5).max(500).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional(), captchaToken: z.string().min(1).max(2048).optional(), rememberMe: z.boolean().optional() }).strict();
 export const mfaSetupSchema = z.object({ password: z.string().min(1).max(128) }).strict();
 export const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
 export const refreshSchema = z.object({ refreshToken: z.string().min(40).max(200) }).strict();
@@ -30,6 +33,9 @@ export const passwordResetRequestSchema = z.object({ email: z.string().trim().em
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
   phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/).nullable().optional(),
+  nationalId: z.string().trim().regex(/^\d{7,8}$/).optional(),
+  kraPin: z.string().trim().toUpperCase().regex(/^[A-Z]\d{9}[A-Z]$/).optional(),
+  residentialAddress: z.string().trim().min(5).max(500).optional(),
   walletAddress: z.string().trim().regex(/^0x[a-fA-F0-9]{40}$/, 'walletAddress must be a 0x-prefixed 20-byte address').nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
 export const updateUserStatusSchema = z.object({ status: z.enum(['active','suspended','disabled']) }).strict();
