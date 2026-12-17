@@ -73,7 +73,7 @@ export default function ProfilePanel({ user, refreshUser, walletAccount, onConne
   const canUseMfa = Boolean(user);
   const systemAccessLabel = user?.role === 'user'
     ? 'Standard account'
-    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+    : ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'Admin', system_administrator: 'Admin', super_administrator: 'Admin', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
   const [sessions, setSessions] = useState([]);
   const [sessionsBusy, setSessionsBusy] = useState(false);
   const [sessionsError, setSessionsError] = useState('');

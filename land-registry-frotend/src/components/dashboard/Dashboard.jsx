@@ -185,7 +185,7 @@ export default function Dashboard({ user, refreshUser, walletAccount, onConnectW
 
   const accountLabel = user?.role === 'user'
     ? ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor', broker: 'Property broker' }[user?.accountType] || 'Property account')
-    : ({ registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Administrator', auditor: 'Auditor', investigator: 'Investigator' }[user?.role] || 'Registry staff');
+    : ({ registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', administrator: 'Admin', system_administrator: 'Admin', super_administrator: 'Admin', auditor: 'Auditor', investigator: 'Investigator' }[user?.role] || 'Registry staff');
 
   const renderPanel = () => {
     switch (current) {

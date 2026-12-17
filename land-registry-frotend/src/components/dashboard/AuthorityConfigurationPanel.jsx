@@ -49,7 +49,7 @@ export default function AuthorityConfigurationPanel({ user }) {
     <Card title="Authority and jurisdiction administration" subtitle="Build the jurisdiction hierarchy and record the authority evidence for each appointment. Creating a user account alone never grants authority.">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '.7rem', color: '#b8c8da', fontSize: '.84rem' }}>
         <div><strong>Administrator</strong><p>Controls authority appointments, jurisdiction configuration, and privileged-role assignment.</p></div>
-        <div><strong>System Admin</strong><p>Handles operational account, support, and service tasks. Cannot appoint professional or Board roles.</p></div>
+        <div><strong>Admin</strong><p>Handles operational account, support, and service tasks. Cannot appoint professional or Board roles.</p></div>
         <div><strong>Land Control Board</strong><p>Access is restricted to active, dated appointments and referred cases in the Board’s Land Control Area.</p></div>
       </div>
     </Card>

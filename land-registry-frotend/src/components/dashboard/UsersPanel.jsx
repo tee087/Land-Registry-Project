@@ -121,7 +121,7 @@ export default function UsersPanel({ user }) {
                 <div style={{ color: '#f8fafc', fontWeight: 600 }}>{row.fullName}</div>
                 <div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>{row.email}</div>
               </td>
-              <td style={{ padding: '11px 14px' }}><Badge tone="info">{row.role === 'super_administrator' ? 'Administrator' : row.role === 'system_administrator' ? 'System administrator' : row.role}</Badge></td>
+              <td style={{ padding: '11px 14px' }}><Badge tone="info">{['administrator', 'system_administrator', 'super_administrator'].includes(row.role) ? 'Admin' : row.role}</Badge></td>
               <td style={{ padding: '11px 14px' }}><StatusBadge status={row.status} /></td>
               <td style={{ padding: '11px 14px', color: row.walletAddress ? '#4ade80' : '#94a3b8', fontFamily: 'monospace', fontSize: '0.78rem' }} title={row.walletAddress || ''}>{row.walletAddress ? shortHash(row.walletAddress, 6) : 'Not linked'}</td>
               <td style={{ padding: '11px 14px', color: '#94a3b8', fontSize: '0.78rem' }}>{formatDate(row.createdAt)}</td>
@@ -137,7 +137,7 @@ export default function UsersPanel({ user }) {
                   >
                     {['user', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator', 'super_administrator'].map((role) => (
                       <option key={role} value={role}>
-                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'System administrator', super_administrator: 'Administrator' })[role]}
+                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'Admin', super_administrator: 'Admin' })[role]}
                       </option>
                     ))}
                   </select> : <span style={{ color: '#94a3b8', fontSize: '.74rem' }}>Role assignment: Administrator</span>}

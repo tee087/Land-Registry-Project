@@ -29,7 +29,7 @@ function approximateGeometryCenter(geometry) {
 
 function accountModeLabel(user) {
   if (user?.role !== 'user') {
-    return ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'System administrator', system_administrator: 'System administrator', super_administrator: 'Administrator', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
+    return ({ registrar: 'Registrar', surveyor: 'Surveyor', land_control_board_member: 'Land Control Board member', administrator: 'Admin', system_administrator: 'Admin', super_administrator: 'Admin', investigator: 'Investigator', auditor: 'Auditor' }[user?.role] || 'Registry staff');
   }
   return ({ buyer: 'Buyer', seller: 'Seller', buyer_seller: 'Buyer + seller', investor: 'Property investor', broker: 'Property broker' }[user?.accountType] || 'Property account');
 }
