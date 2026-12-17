@@ -259,8 +259,8 @@ export default function AuthModal({ open, onClose, initialMode = 'login' }) {
         aria-label={mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : mode === 'verify' ? 'Verify email' : mode === 'forgot' ? 'Recover account' : mode === 'reset' ? 'Reset password' : mode === 'googlePhone' ? 'Complete your profile' : mode === 'googleMfa' ? 'Authenticator verification' : 'Authenticator setup'}
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: 'min(100%, 560px)',
-          maxWidth: '560px',
+          width: ['login', 'register'].includes(mode) ? 'min(96vw, 1100px)' : 'min(100%, 560px)',
+          maxWidth: ['login', 'register'].includes(mode) ? '1100px' : '560px',
           maxHeight: 'calc(100dvh - 1rem)',
           overflowY: 'auto',
           boxSizing: 'border-box',
