@@ -21,8 +21,8 @@ const parseId = (value, label = 'id') => {
   return id;
 };
 const today = () => new Date().toISOString().slice(0, 10);
-const configRoles = ['administrator'];
-const staffRoles = ['registrar', 'administrator'];
+const configRoles = ['super_administrator'];
+const staffRoles = ['registrar', 'super_administrator'];
 
 const countySchema = z.object({ name: z.string().trim().min(2).max(80), code: z.string().trim().max(20).optional().nullable() }).strict();
 const subCountySchema = z.object({ countyId: z.coerce.number().int().positive(), name: z.string().trim().min(2).max(80), code: z.string().trim().max(24).optional().nullable() }).strict();
@@ -91,7 +91,7 @@ const applicationIncludes = [
   { model: BoardDeliberation, as: 'deliberations', include: [{ model: BoardMemberAppointment, as: 'appointment', attributes: ['id', 'authorityRole'], include: [{ model: User, as: 'member', attributes: ['id', 'fullName'] }] }] },
 ];
 
-// Jurisdiction and Board configuration is exclusively a Admin function.
+// Jurisdiction and Board configuration is exclusively a Administrator function.
 router.get('/config', authorizeRoles(...configRoles), asyncHandler(async (req, res) => {
   const counties = await County.findAll({
     order: [['name', 'ASC']],

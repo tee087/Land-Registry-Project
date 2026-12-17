@@ -16,12 +16,12 @@ export default function UsersPanel({ user }) {
     { enabled: Boolean(user) }
   );
   const rows = data?.data || [];
-  const canManageSuperAdmins = user?.role === 'administrator';
+  const canManageSuperAdmins = user?.role === 'super_administrator';
   const canAssignAuthority = canManageSuperAdmins;
   const deletionResource = useResource(
     () => api.listAccountDeletionRequests(),
     `${user?.id}:${version}:deletion-requests`,
-    { enabled: Boolean(user && ['administrator'].includes(user.role)) }
+    { enabled: Boolean(user && ['administrator', 'system_administrator', 'super_administrator'].includes(user.role)) }
   );
   const deletionRequests = deletionResource.data?.data || [];
 
@@ -50,7 +50,7 @@ export default function UsersPanel({ user }) {
     let authorityIssuer;
     let endsAt;
     let reason;
-    if (!['user', 'administrator'].includes(role)) {
+    if (role !== 'user') {
       appointmentReference = window.prompt(`Enter the verified appointment, invitation, or evidence reference for ${role}:`);
       if (!appointmentReference?.trim()) {
         await refresh();
@@ -105,7 +105,7 @@ export default function UsersPanel({ user }) {
     <div style={{ display: 'grid', gap: '1rem' }}>
     <Card
       title="User administration"
-      subtitle="Standard accounts can register only as buyer/seller modes. Assign professional roles only after independently checking appointment evidence; a role assignment does not itself prove statutory authority. Only the Admin can appoint Admins."
+      subtitle="Standard accounts can register only as buyer/seller modes. Assign professional roles only after independently checking appointment evidence; a role assignment does not itself prove statutory authority. Only the Administrator can appoint system administrators."
       actions={<Button variant="secondary" onClick={refresh}><RefreshCw size={14} /> Refresh</Button>}
     >
       {error && <Notice tone="error" style={{ marginBottom: '0.8rem' }}>{error}</Notice>}
@@ -121,7 +121,7 @@ export default function UsersPanel({ user }) {
                 <div style={{ color: '#f8fafc', fontWeight: 600 }}>{row.fullName}</div>
                 <div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>{row.email}</div>
               </td>
-              <td style={{ padding: '11px 14px' }}><Badge tone="info">{row.role}</Badge></td>
+              <td style={{ padding: '11px 14px' }}><Badge tone="info">{row.role === 'super_administrator' ? 'Administrator' : row.role === 'system_administrator' ? 'System administrator' : row.role}</Badge></td>
               <td style={{ padding: '11px 14px' }}><StatusBadge status={row.status} /></td>
               <td style={{ padding: '11px 14px', color: row.walletAddress ? '#4ade80' : '#94a3b8', fontFamily: 'monospace', fontSize: '0.78rem' }} title={row.walletAddress || ''}>{row.walletAddress ? shortHash(row.walletAddress, 6) : 'Not linked'}</td>
               <td style={{ padding: '11px 14px', color: '#94a3b8', fontSize: '0.78rem' }}>{formatDate(row.createdAt)}</td>
@@ -135,17 +135,17 @@ export default function UsersPanel({ user }) {
                       disabled={busyId === row.id || String(row.id) === String(user?.id) || row.role === 'land_control_board_member'}
                     onChange={(event) => changeRole(row, event.target.value)}
                   >
-                    {['user', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'administrator'].map((role) => (
+                    {['user', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator', 'super_administrator'].map((role) => (
                       <option key={role} value={role}>
-                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', administrator: 'Admin' })[role]}
+                        {({ user: 'Standard user', registrar: 'Registrar', surveyor: 'Surveyor', registered_valuer: 'Registered valuer', land_control_board_member: 'Land Control Board member', investigator: 'Investigator', auditor: 'Auditor', system_administrator: 'System administrator', super_administrator: 'Administrator' })[role]}
                       </option>
                     ))}
-                  </select> : <span style={{ color: '#94a3b8', fontSize: '.74rem' }}>Role assignment: Admin</span>}
+                  </select> : <span style={{ color: '#94a3b8', fontSize: '.74rem' }}>Role assignment: Administrator</span>}
                   <select
                     aria-label={`Change account status for ${row.fullName || row.email}`}
                     style={{ ...inputStyle, width: 'auto', padding: '6px 8px', fontSize: '0.8rem' }}
                     value={row.status}
-                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['administrator', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'investigator', 'auditor'].includes(row.role) && !canManageSuperAdmins)}
+                    disabled={busyId === row.id || String(row.id) === String(user?.id) || (['system_administrator', 'super_administrator', 'administrator', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'investigator', 'auditor'].includes(row.role) && !canManageSuperAdmins)}
                     onChange={(event) => changeStatus(row, event.target.value)}
                   >
                     <option value="active">active</option>

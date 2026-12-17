@@ -31,20 +31,20 @@ const reviewerRequestLimiter = rateLimit({
   legacyHeaders: false,
   ...(env.redisUrl ? { store: createRateLimitStore('reviewer-access-request') } : {}),
 });
-const ADMIN_ROLES = ['administrator'];
-const PRIVILEGED_ASSIGNMENTS = ['registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor'];
+const ADMIN_ROLES = ['administrator', 'system_administrator', 'super_administrator'];
+const PRIVILEGED_ASSIGNMENTS = ['registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor', 'system_administrator', 'super_administrator'];
 
-async function ensureAnotherActiveAdmin(target, action, nextValue, transaction) {
-  const wouldRemoveActiveSuper = target.role === 'administrator' && target.status === 'active'
-    && ((action === 'role' && nextValue !== 'administrator')
+async function ensureAnotherActiveSuperAdministrator(target, action, nextValue, transaction) {
+  const wouldRemoveActiveSuper = target.role === 'super_administrator' && target.status === 'active'
+    && ((action === 'role' && nextValue !== 'super_administrator')
       || (action === 'status' && nextValue !== 'active'));
   if (!wouldRemoveActiveSuper) return;
   const remaining = await User.count({
-    where: { role: 'administrator', status: 'active', id: { [Op.ne]: target.id } },
+    where: { role: 'super_administrator', status: 'active', id: { [Op.ne]: target.id } },
     ...(transaction ? { transaction } : {}),
   });
   if (remaining === 0) {
-    throw new AppError('Keep at least one active Admin to avoid locking the service out of administration.', 409, 'LAST_ADMIN_PROTECTED');
+    throw new AppError('Keep at least one active Administrator to avoid locking the service out of administration.', 409, 'LAST_SUPER_ADMIN_PROTECTED');
   }
 }
 
@@ -217,12 +217,12 @@ router.post('/account-deletion-requests/:id/review', authorizeRoles(...ADMIN_ROL
     const target = await User.unscoped().findByPk(lockedRequest.userId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!target) throw new AppError('Account not found.', 404, 'USER_NOT_FOUND');
     if (req.body.decision === 'approved'
-      && ['administrator'].includes(target.role)
-      && req.user.role !== 'administrator') {
-      throw new AppError('Only an Admin may approve deletion of an Admin account.', 403, 'ADMIN_REQUIRED');
+      && ['administrator', 'system_administrator', 'super_administrator'].includes(target.role)
+      && req.user.role !== 'super_administrator') {
+      throw new AppError('Only a Administrator may approve deletion of an administrator account.', 403, 'SUPER_ADMIN_REQUIRED');
     }
     if (req.body.decision === 'approved') {
-      await ensureAnotherActiveAdmin(target, 'status', 'disabled', transaction);
+      await ensureAnotherActiveSuperAdministrator(target, 'status', 'disabled', transaction);
     }
 
     lockedRequest.status = req.body.decision;
@@ -284,14 +284,14 @@ router.patch('/:id/status', authorizeRoles(...ADMIN_ROLES), validate(updateUserS
   if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
   if (target.deletedAt && req.body.status === 'active') throw new AppError('A deleted account cannot be reactivated.', 409, 'ACCOUNT_DELETED');
   if (!req.body.status) throw new AppError('status is required', 422, 'VALIDATION_ERROR');
-  if (['administrator'].includes(target.role)
-    && req.user.role !== 'administrator') {
-    throw new AppError('Only an Admin may change another Admin account status.', 403, 'ADMIN_REQUIRED');
+  if (['administrator', 'system_administrator', 'super_administrator'].includes(target.role)
+    && req.user.role !== 'super_administrator') {
+    throw new AppError('Only a Administrator may change another administrator account status.', 403, 'SUPER_ADMIN_REQUIRED');
   }
   if (String(target.id) === String(req.user.id) && req.body.status !== 'active') {
     throw new AppError('Administrators cannot deactivate their own account', 403, 'SELF_DEACTIVATION_FORBIDDEN');
   }
-  await ensureAnotherActiveAdmin(target, 'status', req.body.status);
+  await ensureAnotherActiveSuperAdministrator(target, 'status', req.body.status);
 
   const previousStatus = target.status;
   target.status = req.body.status;
@@ -319,15 +319,15 @@ router.patch('/:id/status', authorizeRoles(...ADMIN_ROLES), validate(updateUserS
 
 router.patch('/:id/role', authorizeRoles(...ADMIN_ROLES), validate(updateUserRoleSchema), asyncHandler(async (req, res) => {
   if (req.body.role === 'land_control_board_member') throw new AppError('Land Control Board access is controlled only by a dated Board appointment.', 403, 'BOARD_APPOINTMENT_REQUIRED');
-  if (req.body.role !== 'user' && !PRIVILEGED_ASSIGNMENTS.includes(req.body.role) && req.body.role !== 'administrator') throw new AppError('Unsupported account role.', 422, 'INVALID_ROLE');
-  if (req.user.role !== 'administrator' && req.body.role !== 'user') throw new AppError('Only an Admin can assign authority and professional roles.', 403, 'ADMIN_REQUIRED');
+  if (req.body.role !== 'user' && !PRIVILEGED_ASSIGNMENTS.includes(req.body.role)) throw new AppError('Unsupported account role.', 422, 'INVALID_ROLE');
+  if (req.user.role !== 'super_administrator' && req.body.role !== 'user') throw new AppError('Only a Administrator can assign authority and professional roles.', 403, 'SUPER_ADMIN_REQUIRED');
 
   const result = await User.sequelize.transaction(async (transaction) => {
     const target = await User.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!target) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
     if (req.body.role === 'land_control_board_member' || target.role === 'land_control_board_member') throw new AppError('Land Control Board access is controlled only by a dated Board appointment.', 403, 'BOARD_APPOINTMENT_REQUIRED');
-    if (String(target.id) === String(req.user.id) || (target.role === 'administrator' && req.user.role !== 'administrator')
-      || (['administrator', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor'].includes(target.role) && req.user.role !== 'administrator')) {
+    if (String(target.id) === String(req.user.id) || (target.role === 'super_administrator' && req.user.role !== 'super_administrator')
+      || (['administrator', 'system_administrator', 'registrar', 'surveyor', 'registered_valuer', 'investigator', 'auditor'].includes(target.role) && req.user.role !== 'super_administrator')) {
       throw new AppError('Authority roles cannot be changed through this account.', 403, 'ADMIN_ROLE_PROTECTED');
     }
     const previousRole = target.role;
@@ -338,14 +338,14 @@ router.patch('/:id/role', authorizeRoles(...ADMIN_ROLES), validate(updateUserRol
     if (previousRole !== req.body.role && previousRole !== 'user' && !req.body.reason?.trim()) {
       throw new AppError('Add a reason when replacing or revoking an authority assignment.', 422, 'ROLE_REVOCATION_REASON_REQUIRED');
     }
-    await ensureAnotherActiveAdmin(target, 'role', req.body.role, transaction);
+    await ensureAnotherActiveSuperAdministrator(target, 'role', req.body.role, transaction);
     if (previousRole !== req.body.role && previousRole !== 'user') {
       await AuthorityRoleAssignment.update({ status: 'revoked', revokedAt: new Date(), revocationReason: req.body.reason.trim() }, {
         where: { userId: target.id, role: previousRole, status: 'active' }, transaction,
       });
     }
     let assignment = null;
-    if (req.body.role !== 'user' && req.body.role !== 'administrator' && req.body.role !== previousRole) {
+    if (req.body.role !== 'user' && req.body.role !== previousRole) {
       assignment = await AuthorityRoleAssignment.create({
         userId: target.id,
         role: req.body.role,

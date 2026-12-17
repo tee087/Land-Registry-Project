@@ -123,7 +123,7 @@ router.get('/surveys/:id', asyncHandler(async (req, res) => {
     ],
   });
   if (!survey) throw new AppError('Survey request not found.', 404, 'SURVEY_REQUEST_NOT_FOUND');
-  const staff = ['registrar', 'administrator'].includes(req.user.role);
+  const staff = ['registrar', 'system_administrator', 'super_administrator'].includes(req.user.role);
   const participant = [survey.requesterId, survey.assignedSurveyorId].some((id) => String(id) === String(req.user.id));
   if (!staff && !participant) throw new AppError('You do not have access to this survey report.', 403, 'FORBIDDEN');
   const report = {
@@ -150,7 +150,7 @@ router.get('/board-applications/:id', asyncHandler(async (req, res) => {
     ],
   });
   if (!application) throw new AppError('Board application not found.', 404, 'BOARD_APPLICATION_NOT_FOUND');
-  const staff = ['registrar', 'administrator'].includes(req.user.role);
+  const staff = ['registrar', 'super_administrator'].includes(req.user.role);
   if (req.user.role === 'land_control_board_member') {
     const today = new Date().toISOString().slice(0, 10);
     const appointment = await BoardMemberAppointment.findOne({ where: {

@@ -50,7 +50,7 @@ export default function RegistrationReviewModal({ registrationId, user, onClose,
   const resource = useResource(() => api.getRegistration(registrationId), `${registrationId}:${version}`, { enabled: Boolean(registrationId) });
   const registration = resource.data?.data;
   const parcel = registration?.parcel;
-  const canReview = ['registrar', 'administrator'].includes(user?.role);
+  const canReview = ['registrar', 'super_administrator'].includes(user?.role);
   const isApplicant = String(registration?.applicantId) === String(user?.id);
   const stageIndex = STAGES.findIndex(([key]) => key === registration?.reviewStage);
   const nextStage = STAGES[stageIndex + 1];

@@ -12,7 +12,7 @@ import { recordAuditRequired, notify } from '../../services/audit.service.js';
 
 const router = Router();
 router.use('/surveys', authenticate);
-const ADMIN_ROLES = ['administrator'];
+const ADMIN_ROLES = ['administrator', 'system_administrator', 'super_administrator'];
 const REGISTRY_ROLES = [...ADMIN_ROLES, 'registrar'];
 const TYPES = ['boundary_verification', 'survey_plan', 'coordinates_verification', 'subdivision', 'amalgamation', 'cadastral_update'];
 
@@ -61,7 +61,7 @@ const reviewSchema = z.discriminatedUnion('decision', [
 ]);
 const assignSchema = z.object({ surveyorId: z.number().int().positive() }).strict();
 
-const permissions = (user) => user?.role === 'administrator';
+const permissions = (user) => user?.role === 'administrator' || user?.role === 'system_administrator' || user?.role === 'super_administrator';
 const parseId = (value) => {
   const id = Number.parseInt(value, 10);
   if (!Number.isInteger(id) || id < 1) throw new AppError('Invalid survey request ID.', 422, 'VALIDATION_ERROR');
@@ -147,7 +147,7 @@ router.get('/surveys/:id', asyncHandler(async (req, res) => {
 }));
 
 router.post('/surveys/:id/assign', asyncHandler(async (req, res) => {
-  if (!permissions(req.user)) throw new AppError('Only Admins can assign survey work.', 403, 'FORBIDDEN');
+  if (!permissions(req.user)) throw new AppError('Only system administrators can assign survey work.', 403, 'FORBIDDEN');
   const { surveyorId } = validated(assignSchema, req.body);
   const surveyor = await User.findByPk(surveyorId);
   if (!surveyor || surveyor.role !== 'surveyor' || surveyor.status !== 'active' || !surveyor.emailVerifiedAt) {

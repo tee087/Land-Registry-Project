@@ -25,10 +25,10 @@ export default function TransfersPanel({ user }) {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
 
-  const canCreateAsRegistry = ['registrar', 'administrator'].includes(user?.role);
+  const canCreateAsRegistry = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
   const canCreate = canCreateAsRegistry
     || (user?.role === 'user' && ['seller', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType));
-  const canReview = ['registrar', 'administrator'].includes(user?.role);
+  const canReview = ['registrar', 'administrator', 'system_administrator', 'super_administrator'].includes(user?.role);
 
   const transfersResource = useResource(
     () => api.listTransfers(),

@@ -40,16 +40,16 @@ export const updateProfileSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
 export const updateUserStatusSchema = z.object({ status: z.enum(['active','suspended','disabled']) }).strict();
 export const updateUserRoleSchema = z.object({
-  role: z.enum(['user', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'investigator', 'auditor', 'administrator']),
+  role: z.enum(['user', 'registrar', 'surveyor', 'registered_valuer', 'land_control_board_member', 'investigator', 'auditor', 'system_administrator', 'super_administrator']),
   appointmentReference: z.string().trim().min(3).max(160).optional(),
   authorityIssuer: z.string().trim().min(2).max(160).optional(),
   startsAt: z.string().date().optional(),
   endsAt: z.string().date().nullable().optional(),
   reason: z.string().trim().min(5).max(2000).optional(),
-}).strict().refine((value) => ['user', 'administrator'].includes(value.role) || Boolean(value.appointmentReference), {
+}).strict().refine((value) => value.role === 'user' || Boolean(value.appointmentReference), {
   message: 'An appointment, invitation, or verification reference is required for privileged roles',
   path: ['appointmentReference'],
-}).refine((value) => ['user', 'administrator'].includes(value.role) || Boolean(value.authorityIssuer), {
+}).refine((value) => value.role === 'user' || Boolean(value.authorityIssuer), {
   message: 'The appointing authority is required for privileged roles',
   path: ['authorityIssuer'],
 });

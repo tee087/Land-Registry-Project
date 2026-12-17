@@ -12,7 +12,7 @@ import {
 import { notify, recordAuditRequired } from '../../services/audit.service.js';
 
 const router = Router();
-const STAFF_REVIEWERS = ['registrar', 'administrator'];
+const STAFF_REVIEWERS = ['registrar', 'system_administrator', 'super_administrator'];
 const idSchema = z.coerce.number().int().positive();
 const parse = (schema, input) => {
   const result = schema.safeParse(input);
@@ -399,7 +399,7 @@ router.post('/valuations', asyncHandler(async (req, res) => {
   if (body.method === 'owner_estimate' && !owner) throw new AppError('Only a current owner may submit an owner estimate.', 403, 'OWNER_REQUIRED');
   if (body.method === 'registered_appraisal' && (req.user.role !== 'registered_valuer' || !body.valuerReference)) throw new AppError('A recorded registered valuer appointment and professional reference are required.', 403, 'REGISTERED_VALUER_REQUIRED');
   if (body.method === 'comparable_sales' && !['registered_valuer', 'registrar'].includes(req.user.role)) throw new AppError('Comparable-sales valuations must be prepared by an appointed valuer or registrar.', 403, 'VALUER_REQUIRED');
-  if (body.method === 'administrative' && !['registrar', 'administrator'].includes(req.user.role)) throw new AppError('Administrative valuation records require registry authority.', 403, 'REGISTRAR_REQUIRED');
+  if (body.method === 'administrative' && !['registrar', 'super_administrator'].includes(req.user.role)) throw new AppError('Administrative valuation records require registry authority.', 403, 'REGISTRAR_REQUIRED');
   const created = await ParcelValuation.sequelize.transaction(async (transaction) => {
     const parcel = await LandParcel.findByPk(body.parcelId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!parcel || parcel.verificationStatus !== 'verified') throw new AppError('Valuation records require a registry-verified parcel.', 409, 'PARCEL_NOT_VERIFIED');

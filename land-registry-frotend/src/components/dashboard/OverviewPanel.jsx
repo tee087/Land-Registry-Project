@@ -10,8 +10,8 @@ const ROLE_COPY = {
   surveyor: 'Review survey material and parcel geometry within your appointed authority.',
   land_control_board_member: 'Review matters referred to your appointed board authority when consent is required.',
   administrator: 'Full system administration: users, parcels, reviews, audit, and blockchain operations.',
-  administrator: 'Full system administration: users, parcels, reviews, audit, and blockchain operations.',
-  administrator: 'Manage Admins and platform access with elevated oversight.',
+  system_administrator: 'Full system administration: users, parcels, reviews, audit, and blockchain operations.',
+  super_administrator: 'Manage system administrators and platform access with elevated oversight.',
   investigator: 'Read land records, manage evidence custody, and review investigation indicators.',
   auditor: 'Read registry records, review audit trails, and inspect registration and transfer history.',
 };
@@ -65,7 +65,7 @@ export default function OverviewPanel({ user, onNavigate, onFindLand, onUnreadCh
   const pendingTransfers = transfers.filter((row) => row.status === 'pending');
   const frozen = parcels.filter((row) => ['frozen', 'disputed', 'archived'].includes(row.status));
   const owned = parcels.filter((row) => row.status === 'active');
-  const isStaff = ['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'auditor', 'investigator'].includes(user?.role);
+  const isStaff = ['registrar', 'surveyor', 'land_control_board_member', 'administrator', 'system_administrator', 'super_administrator', 'auditor', 'investigator'].includes(user?.role);
   const isBuyer = user?.role === 'user' && ['buyer', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
   const isSeller = user?.role === 'user' && ['seller', 'buyer_seller', 'investor', 'broker'].includes(user?.accountType);
   const relevantPendingTransfers = pendingTransfers.filter((row) => (isBuyer && String(row.toOwnerId) === String(user?.id)) || (isSeller && String(row.fromOwnerId) === String(user?.id)) || isStaff);
