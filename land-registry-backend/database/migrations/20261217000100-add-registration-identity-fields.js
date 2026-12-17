@@ -2,11 +2,16 @@
 
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.addColumn('users', 'national_id', { type: Sequelize.STRING(32), allowNull: true });
-    await queryInterface.addColumn('users', 'kra_pin', { type: Sequelize.STRING(16), allowNull: true });
-    await queryInterface.addColumn('users', 'residential_address', { type: Sequelize.STRING(500), allowNull: true });
-    await queryInterface.sequelize.query('CREATE UNIQUE INDEX users_national_id_uq ON users (national_id) WHERE national_id IS NOT NULL');
-    await queryInterface.sequelize.query('CREATE UNIQUE INDEX users_kra_pin_uq ON users (UPPER(kra_pin)) WHERE kra_pin IS NOT NULL');
+    // Some deployments already have these columns from the earlier manual schema setup.
+    // Keep this migration safe to retry after a partial run.
+    await queryInterface.sequelize.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS national_id VARCHAR(32),
+        ADD COLUMN IF NOT EXISTS kra_pin VARCHAR(16),
+        ADD COLUMN IF NOT EXISTS residential_address VARCHAR(500)
+    `);
+    await queryInterface.sequelize.query('CREATE UNIQUE INDEX IF NOT EXISTS users_national_id_uq ON users (national_id) WHERE national_id IS NOT NULL');
+    await queryInterface.sequelize.query('CREATE UNIQUE INDEX IF NOT EXISTS users_kra_pin_uq ON users (UPPER(kra_pin)) WHERE kra_pin IS NOT NULL');
   },
 
   async down(queryInterface) {
